@@ -88,12 +88,13 @@ import {
 } from "../services/entirePlanService.js";
 import { getAllAvailableGuidanceForVersionedTemplate } from "../services/guidanceService.js";
 import {
+  PlanIndexFacetFilters,
   PlanIndexSearchResponseInterface,
   searchIndex
 } from "../services/indexDMPService.js";
 import { UserRole as TokenRole } from "../models/User.js";
-import {supportedLanguageMap} from "../models/Language.js";
-import {PublicPlanSearchHydrationResult} from "../types/projects.js";
+import { supportedLanguageMap } from "../models/Language.js";
+import { PublicPlanSearchHydrationResult } from "../types/projects.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -107,7 +108,7 @@ export const resolvers: Resolvers = {
      * @throws BadUserInputError when the search, filter or sort options are invalid
      * @throws InternalServerError when a fatal error has occurred
      */
-    publicPlansSearch: async(
+    publicPlansSearch: async (
       _: Record<PropertyKey, never>,
       { options }: { options: PublicPlanSearchOptions },
       context: MyContext
@@ -133,9 +134,13 @@ export const resolvers: Resolvers = {
           case 'created,desc':
             sort = [{ created: { order: 'desc' } }];
             break;
+          case 'created,asc':
+            sort = [{ created: { order: 'asc' } }];
+            break;
           case undefined:
           case 'featured':
-            sort = [{ featured: { order: 'desc' } }];
+            // Featured plans first, then the newest first (as the Rails public plans page does)
+            sort = [{ featured: { order: 'desc' } }, { created: { order: 'desc' } }];
             break;
           default:
             throw BadUserInputError('Invalid sort value');
@@ -144,17 +149,23 @@ export const resolvers: Resolvers = {
         // Build the filters for the search query
         const filters: Record<string, unknown>[] = [];
         filters.push({ term: { visibility: 'PUBLIC' } });
+
+        // The facet filters are kept apart from the query so that searchIndex can count each facet
+        // without its own filter. Otherwise, checking one funder would hide all of the other funders.
+        // They are keyed by the name of the aggregation they belong to (see PlanIndexAggregationDefinition)
+        const facetFilters: PlanIndexFacetFilters = {};
         if (Array.isArray(options.affiliationIds) && options.affiliationIds.length > 0) {
-          filters.push({ terms: { institution_ids: options.affiliationIds } });
+          facetFilters.affiliation_ids = { terms: { institution_ids: options.affiliationIds } };
         }
         if (Array.isArray(options.funderIds) && options.funderIds.length > 0) {
-          filters.push({ terms: { funder_ids: options.funderIds } });
+          facetFilters.funder_ids = { terms: { funder_ids: options.funderIds } };
         }
         if (Array.isArray(options.languages) && options.languages.length > 0) {
-          filters.push({ terms: { language: options.languages } });
+          facetFilters.language = { terms: { language: options.languages } };
         }
         if (Array.isArray(options.subjects) && options.subjects.length > 0) {
-          filters.push({ terms: { research_domain_id: options.subjects } });
+          // Use the same keyword field that the subjects facet is built from
+          facetFilters.research_domain_id = { terms: { 'research_domain_id.keyword': options.subjects } };
         }
         if (typeof options.query === 'string' && options.query.trim().length > 0) {
           filters.push({
@@ -174,7 +185,8 @@ export const resolvers: Resolvers = {
           { bool: { filter: filters } },
           sort,
           limit,
-          offset
+          offset,
+          facetFilters
         );
 
         const hydratedItems: PublicPlanSearchResult[] = await Promise.all(result.items.map(async (item) => {
@@ -186,7 +198,7 @@ export const resolvers: Resolvers = {
             'LEFT JOIN affiliations AS a ON p.affiliationId = a.uri ' +
             'LEFT JOIN versionedTemplates AS vt ON p.versionedTemplateId = vt.id ' +
             'LEFT JOIN affiliations AS o ON vt.ownerId = o.uri ' +
-            'LEFT JOIN projectCollaborators AS prjC ON p.projectId = prjC.projectId AND prjc.accessLevel = \'PRIMARY\' ' +
+            'LEFT JOIN projectCollaborators AS prjC ON p.projectId = prjC.projectId AND prjC.accessLevel = \'PRIMARY\' ' +
             'LEFT JOIN users AS u ON prjC.userId = u.id ' +
             'WHERE p.id = ?';
           const hydrationResults: PublicPlanSearchHydrationResult[] = await Plan.query(context, sql, [item.plan_id.toString()], reference);
@@ -205,7 +217,7 @@ export const resolvers: Resolvers = {
             templateTitle: hydrationResult.templateTitle,
             templateOwnerAffiliationName: hydrationResult.templateOwnerAffiliationName,
             templateOwnerAffiliationURI: hydrationResult.templateOwnerAffiliationURI,
-            ownerName: [hydrationResult.ownerGivenName, hydrationResult.ownerSurname].join(', '),
+            ownerName: [hydrationResult.ownerGivenName, hydrationResult.ownerSurname].filter(Boolean).join(' ') || null,
             ownerORCID: hydrationResult.ownerORCID,
             ownerAffiliationName: hydrationResult.ownerAffiliationName,
             ownerAffiliationURI: hydrationResult.ownerAffiliationURI,
@@ -1213,7 +1225,7 @@ export const resolvers: Resolvers = {
       if (!parent?.id) return null;
       const reference = 'Chained Plan.myAccessLevel';
 
-      const collaborator: ProjectCollaborator | null =  await ProjectCollaborator.findByUserIdAndProjectId(
+      const collaborator: ProjectCollaborator | null = await ProjectCollaborator.findByUserIdAndProjectId(
         reference,
         context,
         context.token?.id,

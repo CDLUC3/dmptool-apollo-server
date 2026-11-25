@@ -648,6 +648,29 @@ describe('OpenSearch class', () => {
       });
     });
 
+    it('returns the buckets of filtered aggregations', async () => {
+      mockClientInstance.indices.get.mockResolvedValueOnce({ body: { [INDEX_NAME]: {} }, statusCode: 200 });
+      mockClientInstance.search.mockResolvedValueOnce({
+        body: {
+          hits: { total: { value: 0 }, hits: [] },
+          aggregations: {
+            funder_ids: { doc_count: 5, facet: { buckets: [{ key: 'funder-1', doc_count: 2 }, { key: 'funder-2', doc_count: 3 }] } },
+            language: { buckets: [{ key: 'eng', doc_count: 5 }] },
+            subjects: { doc_count: 0 },
+          },
+        },
+      });
+
+      const os = new OpenSearch(serverlessConfig);
+      await expect(os.search(INDEX_NAME, QUERY)).resolves.toMatchObject({
+        aggregations: {
+          funderIds: [{ key: 'funder-1', docCount: 2 }, { key: 'funder-2', docCount: 3 }],
+          language: [{ key: 'eng', docCount: 5 }],
+          subjects: [],
+        },
+      });
+    });
+
     it('camelizes the default _source document content', async () => {
       mockClientInstance.indices.get.mockResolvedValueOnce({ body: { [INDEX_NAME]: {} }, statusCode: 200 });
       mockClientInstance.search.mockResolvedValueOnce({

@@ -79,25 +79,90 @@ describe('publicPlansSearch resolver', () => {
       expect.anything(),
       {
         bool: {
-          filter: expect.arrayContaining([
+          filter: [
             { term: { visibility: 'PUBLIC' } },
-            { terms: { institution_ids: ['institution-1'] } },
-            { terms: { funder_ids: ['funder-1'] } },
-            { terms: { language: ['en-US'] } },
-            { terms: { research_domain_id: ['domain-1'] } },
             { multi_match: {
               query: 'climate',
               fields: ['title^3', 'abstract', 'project_title'],
               type: 'best_fields',
               minimum_should_match: "75%",
             } },
-          ]),
+          ],
         },
       },
       [{ 'title.keyword': { order: 'asc' } }],
       5,
       10,
+      // The facet filters are passed separately, so that each facet can be counted without its own filter
+      {
+        affiliation_ids: { terms: { institution_ids: ['institution-1'] } },
+        funder_ids: { terms: { funder_ids: ['funder-1'] } },
+        language: { terms: { language: ['en-US'] } },
+        research_domain_id: { terms: { 'research_domain_id.keyword': ['domain-1'] } },
+      },
     );
+  });
+
+  it('uses the PRIMARY project collaborator as the owner and joins their names with a space', async () => {
+    (searchIndex as jest.Mock).mockImplementation(async () => ({
+      items: [{ plan_id: 7 }, { plan_id: 8 }],
+      totalCount: 2,
+      facets: { affiliationIds: [], funderIds: [], languages: [], subjects: [] },
+    }));
+    const querySpy = jest.spyOn(Plan, 'query')
+      .mockResolvedValueOnce([{ ownerGivenName: 'Jane', ownerSurname: 'Doe' }])
+      .mockResolvedValueOnce([{ ownerGivenName: null, ownerSurname: null }]);
+
+    const result = await publicSearch({}, { options: {} }, {
+      token: null,
+      logger: { error: jest.fn(), debug: jest.fn() },
+    } as any);
+
+    const [, sql, values] = querySpy.mock.calls[0] as any[];
+    expect(sql).toContain('LEFT JOIN projectCollaborators AS prjC ON p.projectId = prjC.projectId AND prjC.accessLevel = \'PRIMARY\'');
+    expect(sql).toContain('LEFT JOIN users AS u ON prjC.userId = u.id');
+    expect(values).toEqual(['7']);
+    expect(result.items.map((item: any) => item.ownerName)).toEqual(['Jane Doe', null]);
+  });
+
+  it('passes no facet filters when none are chosen', async () => {
+    jest.spyOn(Plan, 'query').mockResolvedValue([{}]);
+    (searchIndex as jest.Mock).mockImplementation(async () => ({
+      items: [],
+      totalCount: 0,
+      facets: { affiliationIds: [], funderIds: [], languages: [], subjects: [] },
+    }));
+
+    await publicSearch({}, { options: { funderIds: [], languages: [] } }, {
+      token: null,
+      logger: { error: jest.fn(), debug: jest.fn() },
+    } as any);
+
+    const [, , query, , , , facetFilters] = (searchIndex as jest.Mock).mock.calls[0] as any[];
+    expect(query).toEqual({ bool: { filter: [{ term: { visibility: 'PUBLIC' } }] } });
+    expect(facetFilters).toEqual({});
+  });
+
+  it.each([
+    [undefined, [{ featured: { order: 'desc' } }, { created: { order: 'desc' } }]],
+    ['featured', [{ featured: { order: 'desc' } }, { created: { order: 'desc' } }]],
+    ['created,desc', [{ created: { order: 'desc' } }]],
+    ['created,asc', [{ created: { order: 'asc' } }]],
+    ['title,asc', [{ 'title.keyword': { order: 'asc' } }]],
+  ])('sorts by %s', async (sortOption, expectedSort) => {
+    jest.spyOn(Plan, 'query').mockResolvedValue([{}]);
+    (searchIndex as jest.Mock).mockImplementation(async () => ({
+      items: [],
+      totalCount: 0,
+      facets: { affiliationIds: [], funderIds: [], languages: [], subjects: [] },
+    }));
+
+    await publicSearch({}, { options: { sort: sortOption } }, {
+      token: null,
+      logger: { error: jest.fn(), debug: jest.fn() },
+    } as any);
+
+    expect((searchIndex as jest.Mock).mock.calls[0][3]).toEqual(expectedSort);
   });
 
   it('rejects invalid pagination and sort values', async () => {

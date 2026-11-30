@@ -125,6 +125,24 @@ describe('publicPlansSearch resolver', () => {
     expect(result.items.map((item: any) => item.ownerName)).toEqual(['Jane Doe', null]);
   });
 
+  it('leaves out a plan that is in the index but not in the database', async () => {
+    (searchIndex as jest.Mock).mockImplementation(async () => ({
+      items: [{ plan_id: 4 }, { plan_id: 5, title: 'Plan 5' }],
+      totalCount: 2,
+      facets: { affiliationIds: [], funderIds: [], languages: [], subjects: [] },
+    }));
+    jest.spyOn(Plan, 'query')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ownerGivenName: 'Jane', ownerSurname: 'Doe' }]);
+    const logger = { error: jest.fn(), debug: jest.fn(), warn: jest.fn() };
+
+    const result = await publicSearch({}, { options: {} }, { token: null, logger } as any);
+
+    expect(result.items.map((item: any) => item.planId)).toEqual([5]);
+    expect(logger.warn).toHaveBeenCalledWith({ planId: 4 }, expect.stringContaining('plan 4'));
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
   it('passes no facet filters when none are chosen', async () => {
     jest.spyOn(Plan, 'query').mockResolvedValue([{}]);
     (searchIndex as jest.Mock).mockImplementation(async () => ({

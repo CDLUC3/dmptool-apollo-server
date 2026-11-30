@@ -189,7 +189,7 @@ export const resolvers: Resolvers = {
           facetFilters
         );
 
-        const hydratedItems: PublicPlanSearchResult[] = await Promise.all(result.items.map(async (item) => {
+        const hydratedItems: (PublicPlanSearchResult | null)[] = await Promise.all(result.items.map(async (item) => {
           const sql = 'SELECT vt.name AS templateTitle, o.displayName AS templateOwnerAffiliationName, ' +
             'vt.ownerId AS templateOwnerAffiliationURI, u.givenName as ownerGivenName, ' +
             'u.surName AS ownerSurname, u.orcid AS ownerORCID, a.displayName AS ownerAffiliationName, ' +
@@ -202,8 +202,14 @@ export const resolvers: Resolvers = {
             'LEFT JOIN users AS u ON prjC.userId = u.id ' +
             'WHERE p.id = ?';
           const hydrationResults: PublicPlanSearchHydrationResult[] = await Plan.query(context, sql, [item.plan_id.toString()], reference);
-          if (!Array.isArray(hydrationResults) || hydrationResults.length !== 1) {
-            throw InternalServerError(`Failed to hydrate plan search result for plan ID ${item.plan_id}`);
+          if (!Array.isArray(hydrationResults) || hydrationResults.length === 0) {
+            // The index can be behind the database (e.g. the plan was deleted). Leave the plan out rather
+            // than failing the whole search
+            context.logger.warn(
+              { planId: item.plan_id },
+              `${reference}: plan ${item.plan_id} is in the search index but not in the database`
+            );
+            return null;
           }
 
           const hydrationResult: PublicPlanSearchHydrationResult = hydrationResults[0];
@@ -227,7 +233,7 @@ export const resolvers: Resolvers = {
         }));
 
         return {
-          items: hydratedItems,
+          items: hydratedItems.filter((item): item is PublicPlanSearchResult => item !== null),
           totalCount: result.totalCount,
           availableSortFields: ['title', 'created', 'featured'],
           offset,

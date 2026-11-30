@@ -35,7 +35,6 @@ const actualOpenSearch = await import('../../datasources/openSearch.js');
 jest.unstable_mockModule('../../datasources/openSearch.js', () => ({
   __esModule: true,
   tokenizeText: actualOpenSearch.tokenizeText,
-  FILTERED_AGGREGATION_BUCKETS: actualOpenSearch.FILTERED_AGGREGATION_BUCKETS,
   OpenSearch: jest.fn(),
 }));
 
@@ -70,11 +69,9 @@ function asAnswerList(value: any[]): AnswerInstance[] {
 // Everything below is dynamic, registered after every mock above.
 // ---------------------------------------------------------------------------
 const {
-  buildPlanIndexAggregations,
   generateSearchTerms,
   INDEX_NAME,
   getIndexItem,
-  PlanIndexAggregationDefinition,
   searchIndex,
   updateIndexItem,
   removeIndexItem,
@@ -299,23 +296,6 @@ describe('getIndexItem', () => {
   });
 });
 
-describe('buildPlanIndexAggregations', () => {
-  it('uses the plain aggregations when there are no facet filters', () => {
-    expect(buildPlanIndexAggregations()).toEqual(PlanIndexAggregationDefinition);
-  });
-
-  it("keeps a facet's plain aggregation when its own filter is the only one", () => {
-    const funderFilter = { terms: { funder_ids: ['funder-1'] } };
-    const aggregations = buildPlanIndexAggregations({ funder_ids: funderFilter });
-
-    expect(aggregations.funder_ids).toEqual(PlanIndexAggregationDefinition.funder_ids);
-    expect(aggregations.language).toEqual({
-      filter: { bool: { filter: [funderFilter] } },
-      aggs: { facet: PlanIndexAggregationDefinition.language },
-    });
-  });
-});
-
 describe('searchIndex', () => {
   it('returns the items from the response when matches exist', async () => {
     const items = [
@@ -404,43 +384,6 @@ describe('searchIndex', () => {
         subjects: [{ id: domain.uri, name: 'Climate', count: 1 }],
       },
     });
-  });
-
-  it('narrows the results with the facet filters, but counts each facet without its own filter', async () => {
-    mockOpenSearch.search.mockResolvedValue({ total: 0, items: [], aggregations: {} });
-    const funderFilter = { terms: { funder_ids: ['funder-1'] } };
-    const languageFilter = { terms: { language: ['eng'] } };
-
-    await searchIndex('ref', context, { match_all: {} }, [], 20, 0, {
-      funder_ids: funderFilter,
-      language: languageFilter,
-    });
-
-    const body = mockOpenSearch.search.mock.calls[0][1] as any;
-    expect(body.query).toEqual({ match_all: {} });
-    expect(body.post_filter).toEqual({ bool: { filter: [funderFilter, languageFilter] } });
-    // The funder facet ignores the funder filter, so the other funders stay available
-    expect(body.aggregations.funder_ids).toEqual({
-      filter: { bool: { filter: [languageFilter] } },
-      aggs: { facet: PlanIndexAggregationDefinition.funder_ids },
-    });
-    expect(body.aggregations.language).toEqual({
-      filter: { bool: { filter: [funderFilter] } },
-      aggs: { facet: PlanIndexAggregationDefinition.language },
-    });
-    expect(body.aggregations.affiliation_ids).toEqual({
-      filter: { bool: { filter: [funderFilter, languageFilter] } },
-      aggs: { facet: PlanIndexAggregationDefinition.affiliation_ids },
-    });
-  });
-
-  it('sends no post_filter when there are no facet filters', async () => {
-    mockOpenSearch.search.mockResolvedValue({ total: 0, items: [], aggregations: {} });
-    await searchIndex('ref', context, { match_all: {} });
-
-    const body = mockOpenSearch.search.mock.calls[0][1] as any;
-    expect(body).not.toHaveProperty('post_filter');
-    expect(body.aggregations).toEqual(PlanIndexAggregationDefinition);
   });
 
   it('looks up the names of facet affiliations and funders that are not in the results', async () => {

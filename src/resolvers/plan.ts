@@ -88,7 +88,6 @@ import {
 } from "../services/entirePlanService.js";
 import { getAllAvailableGuidanceForVersionedTemplate } from "../services/guidanceService.js";
 import {
-  PlanIndexFacetFilters,
   PlanIndexSearchResponseInterface,
   searchIndex
 } from "../services/indexDMPService.js";
@@ -149,23 +148,18 @@ export const resolvers: Resolvers = {
         // Build the filters for the search query
         const filters: Record<string, unknown>[] = [];
         filters.push({ term: { visibility: 'PUBLIC' } });
-
-        // The facet filters are kept apart from the query so that searchIndex can count each facet
-        // without its own filter. Otherwise, checking one funder would hide all of the other funders.
-        // They are keyed by the name of the aggregation they belong to (see PlanIndexAggregationDefinition)
-        const facetFilters: PlanIndexFacetFilters = {};
         if (Array.isArray(options.affiliationIds) && options.affiliationIds.length > 0) {
-          facetFilters.affiliation_ids = { terms: { institution_ids: options.affiliationIds } };
+          filters.push({ terms: { institution_ids: options.affiliationIds } });
         }
         if (Array.isArray(options.funderIds) && options.funderIds.length > 0) {
-          facetFilters.funder_ids = { terms: { funder_ids: options.funderIds } };
+          filters.push({ terms: { funder_ids: options.funderIds } });
         }
         if (Array.isArray(options.languages) && options.languages.length > 0) {
-          facetFilters.language = { terms: { language: options.languages } };
+          filters.push({ terms: { language: options.languages } });
         }
         if (Array.isArray(options.subjects) && options.subjects.length > 0) {
           // Use the same keyword field that the subjects facet is built from
-          facetFilters.research_domain_id = { terms: { 'research_domain_id.keyword': options.subjects } };
+          filters.push({ terms: { 'research_domain_id.keyword': options.subjects } });
         }
         if (typeof options.query === 'string' && options.query.trim().length > 0) {
           filters.push({
@@ -185,8 +179,7 @@ export const resolvers: Resolvers = {
           { bool: { filter: filters } },
           sort,
           limit,
-          offset,
-          facetFilters
+          offset
         );
 
         const hydratedItems: (PublicPlanSearchResult | null)[] = await Promise.all(result.items.map(async (item) => {

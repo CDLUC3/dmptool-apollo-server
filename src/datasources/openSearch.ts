@@ -241,17 +241,6 @@ export interface IndexSearchResponseAggregation {
   key: string;
   docCount: number;
 }
-
-/**
- * The name of the sub-aggregation that holds the buckets when an aggregation is wrapped in a
- * filter aggregation, e.g. `{ filter: {...}, aggs: { facet: { terms: {...} } } }`
- */
-export const FILTERED_AGGREGATION_BUCKETS = 'facet';
-
-// An OpenSearch terms aggregation in the response (after its keys are camelized)
-interface AggregationWithBuckets {
-  buckets?: { key: string; docCount: number }[];
-}
 /**
  * Custom error for the OpenSearch data source
  */
@@ -526,11 +515,9 @@ export class OpenSearch {
       // Lift the aggregation buckets into a more usable format for the GraphQL response
       const facets = aggs
         ? Object.keys(aggs).reduce((acc, key) => {
-            // A filter aggregation keeps its buckets in a sub-aggregation
-            const agg = aggs[key] as AggregationWithBuckets & Record<string, AggregationWithBuckets>;
-            const buckets = agg?.buckets ?? agg?.[FILTERED_AGGREGATION_BUCKETS]?.buckets ?? [];
+            const agg = aggs[key] as { buckets: { key: string; docCount: number }[] };
 
-            acc[key] = buckets.map(bucket => ({
+            acc[key] = agg.buckets.map(bucket => ({
               key: bucket.key,
               docCount: bucket.docCount
             }));

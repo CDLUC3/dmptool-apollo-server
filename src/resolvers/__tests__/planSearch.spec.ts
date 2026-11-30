@@ -81,6 +81,11 @@ describe('publicPlansSearch resolver', () => {
         bool: {
           filter: [
             { term: { visibility: 'PUBLIC' } },
+            { terms: { institution_ids: ['institution-1'] } },
+            { terms: { funder_ids: ['funder-1'] } },
+            { terms: { language: ['en-US'] } },
+            // The same keyword field that the subjects facet is built from
+            { terms: { 'research_domain_id.keyword': ['domain-1'] } },
             { multi_match: {
               query: 'climate',
               fields: ['title^3', 'abstract', 'project_title'],
@@ -93,13 +98,6 @@ describe('publicPlansSearch resolver', () => {
       [{ 'title.keyword': { order: 'asc' } }],
       5,
       10,
-      // The facet filters are passed separately, so that each facet can be counted without its own filter
-      {
-        affiliation_ids: { terms: { institution_ids: ['institution-1'] } },
-        funder_ids: { terms: { funder_ids: ['funder-1'] } },
-        language: { terms: { language: ['en-US'] } },
-        research_domain_id: { terms: { 'research_domain_id.keyword': ['domain-1'] } },
-      },
     );
   });
 
@@ -156,9 +154,8 @@ describe('publicPlansSearch resolver', () => {
       logger: { error: jest.fn(), debug: jest.fn() },
     } as any);
 
-    const [, , query, , , , facetFilters] = (searchIndex as jest.Mock).mock.calls[0] as any[];
+    const [, , query] = (searchIndex as jest.Mock).mock.calls[0] as any[];
     expect(query).toEqual({ bool: { filter: [{ term: { visibility: 'PUBLIC' } }] } });
-    expect(facetFilters).toEqual({});
   });
 
   it.each([

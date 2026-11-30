@@ -6,7 +6,6 @@ type OpenSearchProperties = NonNullable<
 // Look up the index type to get the singular MappingProperty schema
 export type MappingProperty = NonNullable<OpenSearchProperties>[string];
 import {
-  FILTERED_AGGREGATION_BUCKETS,
   IndexSearchResponseAggregation,
   IndexSearchResponseInterface,
   OpenSearch,
@@ -116,42 +115,6 @@ export const PlanIndexAggregationDefinition = {
   funder_ids: { terms: { field: 'funder_ids', size: 1000 } },
   language: { terms: { field: 'language', size: 1000 } },
   research_domain_id: { terms: { field: 'research_domain_id.keyword', size: 1000 } }
-}
-
-/**
- * The filters the user has chosen from the facets, keyed by the name of the aggregation
- * (see PlanIndexAggregationDefinition) that the filter belongs to
- */
-export type PlanIndexFacetFilters = Partial<Record<keyof typeof PlanIndexAggregationDefinition, Record<string, unknown>>>;
-
-/**
- * Build the aggregations for the Plan index so that each facet is counted with every facet filter
- * except its own. This keeps all of a facet's values available after one of them is chosen, so that
- * the user can choose another (e.g. a second funder), while the other facets still narrow the counts.
- *
- * A facet that has no other facet filters to apply uses its plain aggregation. Otherwise it is
- * wrapped in a filter aggregation whose buckets are in the FILTERED_AGGREGATION_BUCKETS sub-aggregation.
- *
- * @param facetFilters the facet filters the user has chosen
- * @returns the aggregations to send to OpenSearch
- */
-export const buildPlanIndexAggregations = (
-  facetFilters: PlanIndexFacetFilters = {}
-): Record<string, unknown> => {
-  return Object.fromEntries(
-    Object.entries(PlanIndexAggregationDefinition).map(([name, definition]) => {
-      const otherFilters = Object.entries(facetFilters)
-        .filter(([key, filter]) => key !== name && filter)
-        .map(([, filter]) => filter);
-
-      if (otherFilters.length === 0) return [name, definition];
-
-      return [name, {
-        filter: { bool: { filter: otherFilters } },
-        aggs: { [FILTERED_AGGREGATION_BUCKETS]: definition },
-      }];
-    })
-  );
 }
 
 // --- Interfaces ---
@@ -871,8 +834,6 @@ export const getIndexItem = async (
  * @param sort the OpenSearch sort (defaults to an empty array)
  * @param maxResults the total number of results to return (defaults to 100)
  * @param offset the offset for pagination (defaults to 0)
- * @param facetFilters the filters the user chose from the facets (defaults to none). They narrow the
- *   results, but each facet is counted without its own filter (see buildPlanIndexAggregations)
  * @returns the search results including the total count, items, and faceting information
  */
 export const searchIndex = async (
@@ -881,8 +842,7 @@ export const searchIndex = async (
   query: Record<string, unknown>,
   sort: Record<string, unknown>[] = [],
   maxResults: number = DEFAULT_MAX_RESULTS,
-  offset = 0,
-  facetFilters: PlanIndexFacetFilters = {},
+  offset = 0
 ): Promise<PlanIndexSearchResponseInterface> => {
   const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
   try {
@@ -890,13 +850,9 @@ export const searchIndex = async (
       query,
       sort,
       maxResults,
-      offset,
-      facetFilters
+      offset
     }, 'Searching Plan index');
 
-    // The facet filters go in a post_filter, which OpenSearch applies to the results after the
-    // aggregations are counted, so that each facet can be counted without its own filter
-    const postFilters = Object.values(facetFilters).filter(Boolean);
     const response: IndexSearchResponseInterface<PlanIndexDocumentInterface> = await openSearch.search<PlanIndexDocumentInterface>(
       DMP_INDEX_NAME,
       {
@@ -904,8 +860,7 @@ export const searchIndex = async (
         from: offset,
         query,
         sort,
-        aggregations: buildPlanIndexAggregations(facetFilters),
-        ...(postFilters.length > 0 ? { post_filter: { bool: { filter: postFilters } } } : {}),
+        aggregations: PlanIndexAggregationDefinition,
       }
     );
 

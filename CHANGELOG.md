@@ -4,7 +4,7 @@
 
 ### Added
 - Added the `publishedFunderTemplates(term, paginationOptions)` query for the public Funder Requirements page. It does not require a login, and returns the active, published, `PUBLIC` versioned Templates whose owner affiliation has `funder` set to `true`, plus the active, published default Template if it is also `PUBLIC`. (The old DMP Tool listed the default Template whatever its visibility, but this page does not require a login.) Each `FunderTemplateSearchResult` has only public fields and a `links(linkType)` field with the funder and sample plan links captured when the Template was published. Since these links are now public, the `VersionedTemplateLink` type no longer exposes the `createdById` and `modifiedById` user ids (they are still stored). Offset pagination can sort by `vt.name`, `a.displayName` or `vt.modified`; any other sort field or direction is ignored, because they are added to the SQL as-is [#653]
-- Added the `publicPlansSearch` schema and resolver. Each result's `ownerName` is the given name and surname of the project's `PRIMARY` collaborator, joined with a space (e.g. "Jane Doe"), or `null` when that user has no name [#565]
+- Added the `publicPlansSearch` schema and resolver
 - Added a `handleOpenSearchError` helper to the openSearch data source
 - Added ability to pass OpenSearch aggregations to search queries
 - Added `research_domain_id` to the OpenSearch index for plans so we can filter by subjects
@@ -196,6 +196,8 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated `publicPlansSearch`: added a `created,asc` sort; the default `featured` sort now puts the newest plans first among featured and non-featured plans; the subjects filter now uses `research_domain_id.keyword`, the field the subjects facet is built from; `ownerName` is now "Given Surname" (or `null`) instead of "Given, Surname"; and a plan that's in the search index but not in the database is now left out and logged, instead of failing the whole search [#565]
+- Updated `searchIndex` in `indexDMPService` to look up the names of facet funders and institutions that aren't on the current page of results [#565]
 - Replaced `queryWithPagination` function with `queryWithOptimizedPagination`
 - Updated all functions that call the new `queryWithOptimizedPagination` function so that they have lighter weight queries that run as a first-pass to do the filter, search, sort and pagination. And then a second-pass query to hydrate ONLY the records that will be returned on the current page. 
 - Renamed `PropertyDefinition` to `PlanIndexPropertyDefinition` since we're going to need ones for affiliations, etc. in the future
@@ -430,6 +432,7 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed the `PRIMARY` collaborator join in the `publicPlansSearch` hydration query, which used the wrong alias case (`prjc`) and fails on case-sensitive MySQL [#565]
 - Fixed `User.findByEmail` so it only matches a primary or confirmed email. Collaboration invitations sent to an address that someone has added but not confirmed are no longer attached to that account [#106]
 - Fixed `TemplateLink` and `VersionedTemplateLink` URL validation, which was inverted (valid URLs were rejected and invalid ones accepted) [#251]
 - Fixed `VersionedTemplateLink` model to use the `versionedTemplateId` column instead of the non-existent `templateId` column [#251]

@@ -1018,6 +1018,11 @@ export async function getPlanSectionsAndQuestions(
     // created), so we don't need the plan owner's current affiliation here
     const vTemplate: VersionedTemplate = await VersionedTemplate.findById(reference, context, plan.versionedTemplateId);
     if (!affiliation || !vTemplate) return [];
+    // The template owner's affiliation, whose tab gets the template's own section and question
+    // guidance. Every template has an owner, but versionedTemplates.ownerId has no foreign key,
+    // so fall back to the plan owner's affiliation rather than fail if the affiliation is gone
+    const templateOwnerAffiliation: Affiliation =
+      await Affiliation.findByURI(reference, context, vTemplate.ownerId) || ownerAffiliation;
 
     const relevantTags: Set<RelevantTag> = await Tag.findTagIdsForVersionedTemplateId(reference, context, vTemplate.id);
 
@@ -1119,20 +1124,20 @@ export async function getPlanSectionsAndQuestions(
           questionCustomizations,
           relevantTags,
           guidanceSources,
-          vTemplate,
           q
         );
 
-        // See if there's already a guidance source for the plan owner's affiliation — if so,
-        // we don't need to add it again. Match on the `affiliation-` id rather than on
+        // The section and question guidance and the sample belong to the template owner, so they
+        // go in the template owner's guidance source, once. (The customizing org's own guidance
+        // is in its `customization-<uri>` source.) Match on the `affiliation-` id rather than on
         // type + orgURI: a question customization adds a `customization-<uri>` source with the
         // same type and orgURI, and if the question's own guidance/sample were pushed into it,
         // the UI (which reads one sample per source) would drop the template's sample text.
-        // Matching on id also finds the template owner's source (type TEMPLATE_OWNER) when the
-        // plan owner's org owns the template, rather than creating a second source with this id
-        const ownerSourceId = `affiliation-${ownerAffiliation.uri}`;
+        // The id also matches when the user's org owns the template (its source is then typed
+        // USER_AFFILIATION), so the guidance isn't added to a second source for the same org
+        const templateOwnerSourceId = `affiliation-${templateOwnerAffiliation.uri}`;
         let questionGSource: GuidanceSource | undefined = gSources.find((gs: GuidanceSource): boolean => {
-          return gs.id === ownerSourceId;
+          return gs.id === templateOwnerSourceId;
         });
 
         // See if the question's parent section has guidance
@@ -1145,13 +1150,13 @@ export async function getPlanSectionsAndQuestions(
         }
 
         if (!questionGSource) {
-          // If not, add a guidance source for the plan owner's affiliation, even if it has no guidance items
+          // If not, add a guidance source for the template owner, even if it has no guidance items
           questionGSource = {
-            id: ownerSourceId,
-            label: ownerAffiliation.displayName || ownerAffiliation.name,
-            shortName: ownerAffiliation.acronyms?.[0] || ownerAffiliation.displayName || ownerAffiliation.name,
-            orgURI: ownerAffiliation.uri,
-            type: 'USER_AFFILIATION',
+            id: templateOwnerSourceId,
+            label: templateOwnerAffiliation.displayName || templateOwnerAffiliation.name,
+            shortName: templateOwnerAffiliation.acronyms?.[0] || templateOwnerAffiliation.displayName || templateOwnerAffiliation.name,
+            orgURI: templateOwnerAffiliation.uri,
+            type: templateOwnerAffiliation.uri === affiliation.uri ? 'USER_AFFILIATION' : 'TEMPLATE_OWNER',
             hasGuidance: false,
             items: []
           };
@@ -1159,7 +1164,7 @@ export async function getPlanSectionsAndQuestions(
         }
 
         if (q.guidanceText || q.sampleText || sectionGuidance) {
-          // If the question itself has guidance or a sample, add it to the plan owner's guidance source
+          // If the section or question has guidance or a sample, add it to the template owner's guidance source
           const guidanceItem: GuidanceItem = {
             id: null,
             title: null,

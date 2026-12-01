@@ -1230,6 +1230,39 @@ export async function getPlanSectionsAndQuestions(
           };
         }
 
+        const customizationSource: GuidanceSource = {
+          id: `affiliation-${ownerAffiliation.uri}`,
+          label: ownerAffiliation.displayName || ownerAffiliation.name,
+          shortName: ownerAffiliation.acronyms?.[0] || ownerAffiliation.displayName || ownerAffiliation.name,
+          orgURI: ownerAffiliation.uri,
+          type: 'USER_AFFILIATION',
+          hasGuidance: !!guidanceItem,
+          items: guidanceItem ? [guidanceItem] : []
+        };
+        const questionGuidanceSources: GuidanceSource[] = [customizationSource];
+
+        // A custom question added to one of the template's own sections also gets the template
+        // owner's guidance for that section, the same section guidance its base questions show
+        const baseSectionGuidance: string | undefined = isBase ? baseSectionById.get(sectionId)?.guidance : undefined;
+        if (baseSectionGuidance?.trim()) {
+          const ownerItem: GuidanceItem = { id: null, title: null, guidanceText: baseSectionGuidance.trim() };
+          if (templateOwnerAffiliation.uri === ownerAffiliation.uri) {
+            // The template owner customized its own template: keep one tab, customization first
+            customizationSource.items.push(ownerItem);
+            customizationSource.hasGuidance = true;
+          } else {
+            questionGuidanceSources.push({
+              id: `affiliation-${templateOwnerAffiliation.uri}`,
+              label: templateOwnerAffiliation.displayName || templateOwnerAffiliation.name,
+              shortName: templateOwnerAffiliation.acronyms?.[0] || templateOwnerAffiliation.displayName || templateOwnerAffiliation.name,
+              orgURI: templateOwnerAffiliation.uri,
+              type: templateOwnerAffiliation.uri === affiliation.uri ? 'USER_AFFILIATION' : 'TEMPLATE_OWNER',
+              hasGuidance: true,
+              items: [ownerItem]
+            });
+          }
+        }
+
         const result: PlanQuestion = {
           questionType: 'CUSTOM' as CustomizableObjectOwnership,
           versionedQuestionId: undefined,
@@ -1243,15 +1276,7 @@ export async function getPlanSectionsAndQuestions(
           json: q.json,
           // Custom questions don't have display logic
           isHidden: false,
-          guidanceSources: [{
-            id: `affiliation-${ownerAffiliation.uri}`,
-            label: ownerAffiliation.displayName || ownerAffiliation.name,
-            shortName: ownerAffiliation.acronyms?.[0] || ownerAffiliation.displayName || ownerAffiliation.name,
-            orgURI: ownerAffiliation.uri,
-            type: 'USER_AFFILIATION',
-            hasGuidance: !!guidanceItem,
-            items: [guidanceItem]
-          }]
+          guidanceSources: questionGuidanceSources
         };
 
         // Remove any empty guidance sources

@@ -31,8 +31,8 @@ export const typeDefs = gql`
     versionedTemplateId: Int!
     "The unique id of the VersionedSection that the VersionedQuestion belongs to"
     versionedSectionId: Int!
-    "Id of the original question that was versioned"
-    questionId: Int!
+    "Id of the original question that was versioned, or null when that question has since been deleted"
+    questionId: Int
     "The display order of the VersionedQuestion"
     displayOrder: Int
     "The JSON representation of the question type"

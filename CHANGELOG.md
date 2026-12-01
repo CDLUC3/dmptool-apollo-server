@@ -196,6 +196,8 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated `publicPlansSearch`: added a `created,asc` sort; the default `featured` sort now puts the newest plans first among featured and non-featured plans; the subjects filter now uses `research_domain_id.keyword`, the field the subjects facet is built from; `ownerName` is now "Given Surname" (or `null`) instead of "Given, Surname"; and a plan that's in the search index but not in the database is now left out and logged, instead of failing the whole search [#565]
+- Updated `searchIndex` in `indexDMPService` to look up the names of facet funders and institutions that aren't on the current page of results [#565]
 - Replaced `queryWithPagination` function with `queryWithOptimizedPagination`
 - Updated all functions that call the new `queryWithOptimizedPagination` function so that they have lighter weight queries that run as a first-pass to do the filter, search, sort and pagination. And then a second-pass query to hydrate ONLY the records that will be returned on the current page. 
 - Renamed `PropertyDefinition` to `PlanIndexPropertyDefinition` since we're going to need ones for affiliations, etc. in the future
@@ -430,6 +432,7 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed the `PRIMARY` collaborator join in the `publicPlansSearch` hydration query, which used the wrong alias case (`prjc`) and fails on case-sensitive MySQL [#565]
 - Fixed `User.findByEmail` so it only matches a primary or confirmed email. Collaboration invitations sent to an address that someone has added but not confirmed are no longer attached to that account [#106]
 - Fixed `TemplateLink` and `VersionedTemplateLink` URL validation, which was inverted (valid URLs were rejected and invalid ones accepted) [#251]
 - Fixed `VersionedTemplateLink` model to use the `versionedTemplateId` column instead of the non-existent `templateId` column [#251]

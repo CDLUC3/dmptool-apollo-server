@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# Sort the migration files by character code whatever the locale, so they run in the same order on
+# every machine
+export LC_ALL=C
+
 if [ ! -f .env ]; then
   if [ $# -ne 1 ]; then
     echo 'If you do not have a Dotenv, you must specify the environment! (e.g. `./process.sh dev`)'

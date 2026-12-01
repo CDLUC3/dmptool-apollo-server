@@ -1048,11 +1048,17 @@ export async function getPlanSectionsAndQuestions(
         plan.versionedTemplateCustomizationId
           ? VersionedCustomSection.findByCustomizationId(reference, context, plan.versionedTemplateCustomizationId)
           : [],
-        // Base sections can contain both base and custom questions, so we need to fetch both
+        // Base sections can contain both base and custom questions, so we need to fetch both. Custom
+        // questions come only from the customization the plan was created with (none without one),
+        // since other organizations' customizations can add questions to the same base sections
         VersionedQuestion.findByVersionedSectionIds(reference, context, baseSectionIds),
-        VersionedCustomQuestion.findByVersionedSectionIdsAndType(reference, context, baseSectionIds, 'BASE'),
+        VersionedCustomQuestion.findByVersionedSectionIdsAndType(
+          reference, context, plan.versionedTemplateCustomizationId, baseSectionIds, 'BASE'
+        ),
         // CustomSections only contain CustomQuestions, so we don't need to fetch base questions for them
-        VersionedCustomQuestion.findByVersionedSectionIdsAndType(reference, context, customSectionIds, 'CUSTOM'),
+        VersionedCustomQuestion.findByVersionedSectionIdsAndType(
+          reference, context, plan.versionedTemplateCustomizationId, customSectionIds, 'CUSTOM'
+        ),
         Answer.findFilledAnswersByPlanId(reference, context, plan.id),
         // Blank answers are not "filled" but still exist, so the UI needs them to update rather than re-add
         Answer.findByPlanId(reference, context, plan.id),

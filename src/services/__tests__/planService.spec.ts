@@ -681,7 +681,7 @@ describe('getPlanSectionsAndQuestions', () => {
       new VersionedQuestion({ id: 1, versionedSectionId: sectionId, displayOrder: 1, questionText: 'Q1', json: '{"type":"textArea"}', sampleText: '<p>Sample</p>', useSampleTextAsDefault: true }),
       new VersionedQuestion({ id: 2, versionedSectionId: sectionId, displayOrder: 2, questionText: 'Q2', json: '{"type":"textArea"}' }),
     ]);
-    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _ids, type) => (
+    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _customizationId, _ids, type) => (
       type === 'BASE'
         ? [
           new VersionedCustomQuestion({ id: 30, versionedSectionId: sectionId, versionedSectionType: 'BASE', questionText: 'Custom', json: '{"type":"textArea"}', sampleText: '<p>Custom sample</p>', useSampleTextAsDefault: true }),
@@ -713,6 +713,22 @@ describe('getPlanSectionsAndQuestions', () => {
     ]);
   });
 
+  it("asks only for the custom questions of the plan's own customization", async () => {
+    const spy = jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockResolvedValue([]);
+    jest.spyOn(VersionedSectionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+    jest.spyOn(VersionedQuestionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+    jest.spyOn(VersionedCustomSection, 'findByCustomizationId').mockResolvedValue([]);
+
+    await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7, versionedTemplateCustomizationId: 55 }));
+    expect(spy).toHaveBeenCalledWith('test', context, 55, [sectionId], 'BASE');
+    expect(spy).toHaveBeenCalledWith('test', context, 55, [], 'CUSTOM');
+
+    spy.mockClear();
+    await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7 }));
+    // A plan made from the template itself has no customization, so it gets no custom questions
+    expect(spy).toHaveBeenCalledWith('test', context, undefined, [sectionId], 'BASE');
+  });
+
   it('matches custom sections by customSectionId, not by the versioned custom section id', async () => {
     const customSectionId = 12;
     const versionedCustomizationId = 55;
@@ -735,7 +751,7 @@ describe('getPlanSectionsAndQuestions', () => {
       }),
     ]);
     jest.spyOn(VersionedQuestion, 'findByVersionedSectionIds').mockResolvedValue([]);
-    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _ids, type) => (
+    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _customizationId, _ids, type) => (
       type === 'CUSTOM'
         ? [new VersionedCustomQuestion({ id: 40, customQuestionId: 4, versionedSectionId: customSectionId, versionedSectionType: 'CUSTOM', questionText: 'Custom Q', json: '{"type":"textArea"}', guidanceText: 'Question guidance' })]
         : []

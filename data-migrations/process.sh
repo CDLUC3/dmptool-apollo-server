@@ -1,9 +1,5 @@
 #!/bin/bash
 
-# Sort the migration files by character code whatever the locale, so they run in the same order on
-# every machine
-export LC_ALL=C
-
 if [ ! -f .env ]; then
   if [ $# -ne 1 ]; then
     echo 'If you do not have a Dotenv, you must specify the environment! (e.g. `./process.sh dev`)'
@@ -113,11 +109,18 @@ MIGRATIONS_RUN=()
 echo "Making sure the DB exists"
 create_database $MYSQL_DATABASE
 
+# A folder's migration files sorted by character code whatever the locale, so they run in the same
+# order on every machine. Only the sort uses the C locale, as the mariadb client takes its
+# character set from the locale.
+sorted_migrations() {
+  printf '%s\n' "$1"/*.sql | LC_ALL=C sort
+}
+
 # If RUN_LOCALS is true then also process any files in locals-only dir
 if [ "${RUN_LOCALS:-0}" -eq 1 ]; then
-  MIGRATION_PATH=(./data-migrations/*.sql ./data-migrations/local-only/*.sql)
+  mapfile -t MIGRATION_PATH < <(sorted_migrations ./data-migrations; sorted_migrations ./data-migrations/local-only)
 else
-  MIGRATION_PATH=(./data-migrations/*.sql)
+  mapfile -t MIGRATION_PATH < <(sorted_migrations ./data-migrations)
 fi
 
 # Run this script to process any new SQL migrations on your local DB.

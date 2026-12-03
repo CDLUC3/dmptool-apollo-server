@@ -92,8 +92,8 @@ import {
   searchIndex
 } from "../services/indexDMPService.js";
 import { UserRole as TokenRole } from "../models/User.js";
-import {supportedLanguageMap} from "../models/Language.js";
-import {PublicPlanSearchHydrationResult} from "../types/projects.js";
+import { supportedLanguageMap } from "../models/Language.js";
+import { PublicPlanSearchHydrationResult } from "../types/projects.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -107,7 +107,7 @@ export const resolvers: Resolvers = {
      * @throws BadUserInputError when the search, filter or sort options are invalid
      * @throws InternalServerError when a fatal error has occurred
      */
-    publicPlansSearch: async(
+    publicPlansSearch: async (
       _: Record<PropertyKey, never>,
       { options }: { options: PublicPlanSearchOptions },
       context: MyContext
@@ -133,9 +133,13 @@ export const resolvers: Resolvers = {
           case 'created,desc':
             sort = [{ created: { order: 'desc' } }];
             break;
+          case 'created,asc':
+            sort = [{ created: { order: 'asc' } }];
+            break;
           case undefined:
           case 'featured':
-            sort = [{ featured: { order: 'desc' } }];
+            // Featured plans first, then the newest first (as the Rails public plans page does)
+            sort = [{ featured: { order: 'desc' } }, { created: { order: 'desc' } }];
             break;
           default:
             throw BadUserInputError('Invalid sort value');
@@ -154,7 +158,8 @@ export const resolvers: Resolvers = {
           filters.push({ terms: { language: options.languages } });
         }
         if (Array.isArray(options.subjects) && options.subjects.length > 0) {
-          filters.push({ terms: { research_domain_id: options.subjects } });
+          // Use the same keyword field that the subjects facet is built from
+          filters.push({ terms: { 'research_domain_id.keyword': options.subjects } });
         }
         if (typeof options.query === 'string' && options.query.trim().length > 0) {
           filters.push({
@@ -177,7 +182,7 @@ export const resolvers: Resolvers = {
           offset
         );
 
-        const hydratedItems: PublicPlanSearchResult[] = await Promise.all(result.items.map(async (item) => {
+        const hydratedItems: (PublicPlanSearchResult | null)[] = await Promise.all(result.items.map(async (item) => {
           const sql = 'SELECT vt.name AS templateTitle, o.displayName AS templateOwnerAffiliationName, ' +
             'vt.ownerId AS templateOwnerAffiliationURI, u.givenName as ownerGivenName, ' +
             'u.surName AS ownerSurname, u.orcid AS ownerORCID, a.displayName AS ownerAffiliationName, ' +
@@ -186,12 +191,18 @@ export const resolvers: Resolvers = {
             'LEFT JOIN affiliations AS a ON p.affiliationId = a.uri ' +
             'LEFT JOIN versionedTemplates AS vt ON p.versionedTemplateId = vt.id ' +
             'LEFT JOIN affiliations AS o ON vt.ownerId = o.uri ' +
-            'LEFT JOIN projectCollaborators AS prjC ON p.projectId = prjC.projectId AND prjc.accessLevel = \'PRIMARY\' ' +
+            'LEFT JOIN projectCollaborators AS prjC ON p.projectId = prjC.projectId AND prjC.accessLevel = \'PRIMARY\' ' +
             'LEFT JOIN users AS u ON prjC.userId = u.id ' +
             'WHERE p.id = ?';
           const hydrationResults: PublicPlanSearchHydrationResult[] = await Plan.query(context, sql, [item.plan_id.toString()], reference);
-          if (!Array.isArray(hydrationResults) || hydrationResults.length !== 1) {
-            throw InternalServerError(`Failed to hydrate plan search result for plan ID ${item.plan_id}`);
+          if (!Array.isArray(hydrationResults) || hydrationResults.length === 0) {
+            // The index can be behind the database (e.g. the plan was deleted). Leave the plan out rather
+            // than failing the whole search
+            context.logger.warn(
+              { planId: item.plan_id },
+              `${reference}: plan ${item.plan_id} is in the search index but not in the database`
+            );
+            return null;
           }
 
           const hydrationResult: PublicPlanSearchHydrationResult = hydrationResults[0];
@@ -205,7 +216,7 @@ export const resolvers: Resolvers = {
             templateTitle: hydrationResult.templateTitle,
             templateOwnerAffiliationName: hydrationResult.templateOwnerAffiliationName,
             templateOwnerAffiliationURI: hydrationResult.templateOwnerAffiliationURI,
-            ownerName: [hydrationResult.ownerGivenName, hydrationResult.ownerSurname].join(', '),
+            ownerName: [hydrationResult.ownerGivenName, hydrationResult.ownerSurname].filter(Boolean).join(' ') || null,
             ownerORCID: hydrationResult.ownerORCID,
             ownerAffiliationName: hydrationResult.ownerAffiliationName,
             ownerAffiliationURI: hydrationResult.ownerAffiliationURI,
@@ -215,7 +226,7 @@ export const resolvers: Resolvers = {
         }));
 
         return {
-          items: hydratedItems,
+          items: hydratedItems.filter((item): item is PublicPlanSearchResult => item !== null),
           totalCount: result.totalCount,
           availableSortFields: ['title', 'created', 'featured'],
           offset,
@@ -1213,7 +1224,7 @@ export const resolvers: Resolvers = {
       if (!parent?.id) return null;
       const reference = 'Chained Plan.myAccessLevel';
 
-      const collaborator: ProjectCollaborator | null =  await ProjectCollaborator.findByUserIdAndProjectId(
+      const collaborator: ProjectCollaborator | null = await ProjectCollaborator.findByUserIdAndProjectId(
         reference,
         context,
         context.token?.id,

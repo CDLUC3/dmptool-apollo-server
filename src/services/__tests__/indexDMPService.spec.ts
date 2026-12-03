@@ -386,6 +386,52 @@ describe('searchIndex', () => {
     });
   });
 
+  it('looks up the names of facet affiliations and funders that are not in the results', async () => {
+    const rorBase = TEST_ROR_BASE;
+    const findByURIs = jest.spyOn(Affiliation, 'findByURIs').mockResolvedValue([
+      buildAffiliation(`${rorBase}funder2`, { displayName: 'Second Funder (second.org)' }),
+      buildAffiliation('https://example.org/affiliations/7', { displayName: 'Custom Institution' }),
+    ]);
+    mockOpenSearch.search.mockResolvedValue({
+      total: 1,
+      items: [{
+        _id: 'dmp-1',
+        fields: { dmpId: 'dmp-1', funding_display: [{ id: 'funder1', name: 'First Funder' }] },
+      }],
+      aggregations: {
+        affiliationIds: [{ key: 'https://example.org/affiliations/7', docCount: 2 }],
+        funderIds: [{ key: 'funder1', docCount: 1 }, { key: 'funder2', docCount: 4 }],
+      },
+    });
+
+    await expect(searchIndex('ref', context, { match_all: {} })).resolves.toMatchObject({
+      facets: {
+        affiliationIds: [{ id: 'https://example.org/affiliations/7', name: 'Custom Institution', count: 2 }],
+        funderIds: [
+          { id: 'funder1', name: 'First Funder', count: 1 },
+          { id: 'funder2', name: 'Second Funder (second.org)', count: 4 },
+        ],
+      },
+    });
+    // Only the ids that the results didn't already name are looked up
+    expect(findByURIs).toHaveBeenCalledWith('ref', context, [
+      'https://example.org/affiliations/7',
+      `${rorBase}funder2`,
+    ]);
+  });
+
+  it('does not look up affiliations when every facet value is already named', async () => {
+    const findByURIs = jest.spyOn(Affiliation, 'findByURIs');
+    mockOpenSearch.search.mockResolvedValue({
+      total: 1,
+      items: [{ _id: 'dmp-1', fields: { funding_display: [{ id: 'funder1', name: 'First Funder' }] } }],
+      aggregations: { funderIds: [{ key: 'funder1', docCount: 1 }] },
+    });
+
+    await searchIndex('ref', context, { match_all: {} });
+    expect(findByURIs).not.toHaveBeenCalled();
+  });
+
   it('throws when search returns no response', async () => {
     mockOpenSearch.search.mockResolvedValue(undefined);
 

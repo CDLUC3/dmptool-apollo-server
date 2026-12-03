@@ -3838,7 +3838,7 @@ export type PublicPlanSearchOptions = {
   offset?: InputMaybe<Scalars['Int']['input']>;
   /** The search term to use for the public plans search */
   query?: InputMaybe<Scalars['String']['input']>;
-  /** The sort field and direction. Options are 'featured', 'created,desc', 'title,asc'. Default is 'featured' */
+  /** The sort field and direction. Options are 'featured', 'created,desc', 'created,asc', 'title,asc'. Default is 'featured' */
   sort?: InputMaybe<Scalars['String']['input']>;
   /** The subjects to filter the public plans search results by */
   subjects?: InputMaybe<Array<Scalars['String']['input']>>;
@@ -3861,7 +3861,7 @@ export type PublicPlanSearchResult = {
   ownerAffiliationName?: Maybe<Scalars['String']['output']>;
   /** The URI for the affiliation that owns the plan */
   ownerAffiliationURI?: Maybe<Scalars['String']['output']>;
-  /** The name of the owner of the plan */
+  /** The name of the primary contact for the plan (the project's PRIMARY collaborator), e.g. Jane Doe */
   ownerName?: Maybe<Scalars['String']['output']>;
   /** The ORCID of the owner of the plan */
   ownerORCID?: Maybe<Scalars['String']['output']>;

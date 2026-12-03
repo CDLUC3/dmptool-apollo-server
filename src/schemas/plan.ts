@@ -465,7 +465,7 @@ export const typeDefs = gql`
     dmpId: String
     "Whether the plan is featured on the public plans page"
     featured: Boolean
-    "The name of the owner of the plan"
+    "The name of the primary contact for the plan (the project's PRIMARY collaborator), e.g. Jane Doe"
     ownerName: String
     "The URI for the owner of the plan"
     ownerAffiliationName: String
@@ -525,7 +525,7 @@ export const typeDefs = gql`
     offset: Int = 0
     "The number of items to return"
     limit: Int = 20
-    "The sort field and direction. Options are 'featured', 'created,desc', 'title,asc'. Default is 'featured'"
+    "The sort field and direction. Options are 'featured', 'created,desc', 'created,asc', 'title,asc'. Default is 'featured'"
     sort: String
     "The search term to use for the public plans search"
     query: String

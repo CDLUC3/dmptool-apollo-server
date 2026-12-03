@@ -11,6 +11,7 @@ import {
   OpenSearch,
   tokenizeText
 } from "../datasources/openSearch.js";
+import { generalConfig } from "../config/generalConfig.js";
 import { stripIdentifierBaseURL, validateDate } from "../utils/helpers.js";
 import { Answer } from "../models/Answer.js";
 import { Plan } from "../models/Plan.js";
@@ -841,7 +842,7 @@ export const searchIndex = async (
   query: Record<string, unknown>,
   sort: Record<string, unknown>[] = [],
   maxResults: number = DEFAULT_MAX_RESULTS,
-  offset = 0,
+  offset = 0
 ): Promise<PlanIndexSearchResponseInterface> => {
   const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
   try {
@@ -851,6 +852,7 @@ export const searchIndex = async (
       maxResults,
       offset
     }, 'Searching Plan index');
+
     const response: IndexSearchResponseInterface<PlanIndexDocumentInterface> = await openSearch.search<PlanIndexDocumentInterface>(
       DMP_INDEX_NAME,
       {
@@ -901,6 +903,26 @@ export const searchIndex = async (
     // including lookups of the descriptive names for the affiliations, funders,
     // languages, and subjects
     const aggregations: Record<string, IndexSearchResponseAggregation[]> = response.aggregations || {};
+
+    // The facets can include affiliations and funders that aren't on the current page of results (and
+    // so aren't in displayNamesMap), so look up their names. The index stores ROR ids without the ROR
+    // base URL, and any other affiliation URI as-is.
+    const unnamedIds: string[] = [...new Set(
+      [...(aggregations?.affiliationIds || []), ...(aggregations?.funderIds || [])]
+        .map((entry) => String(entry.key))
+        .filter((id) => id && !displayNamesMap.has(id))
+    )];
+    if (unnamedIds.length > 0) {
+      const uris = unnamedIds.map((id) => (/^https?:\/\//i.test(id) ? id : `${generalConfig.rorBaseURL}${id}`));
+      const affiliations: Affiliation[] = await Affiliation.findByURIs(reference, context, uris) ?? [];
+      for (const affiliation of affiliations) {
+        const name = affiliation?.displayName || affiliation?.name;
+        if (affiliation?.uri && name) {
+          displayNamesMap.set(stripIdentifierBaseURL(affiliation.uri).trim(), name);
+        }
+      }
+    }
+
     const researchDomainIds: string[] = aggregations?.researchDomainId?.map((entry) => String(entry.key)) || [];
     const researchDomains: ResearchDomain[] = await ResearchDomain.findByURIs(reference, context, researchDomainIds);
     const researchDomainMap = new Map<string, string>(researchDomains.map((domain) => [domain.uri, domain.name]));

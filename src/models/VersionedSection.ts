@@ -135,7 +135,7 @@ export class VersionedSection extends MySqlModel {
   public displayOrder: number;
   public tags?: Tag[];
   public versionedTemplate: VersionedTemplate;
-  public sectionId: number;
+  public sectionId: number | null;
   // TODO: Think about whether we need to add bestPractice here, or whether it will inherit from associated VersionedTemplate
   //public bestPractice: boolean;
 

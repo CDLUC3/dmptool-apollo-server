@@ -17,7 +17,7 @@ import { prepareObjectForLogs } from "../logger.js";
 import { getCurrentDate } from "../utils/helpers.js";
 import { isSuperAdmin } from "./authService.js";
 import type { GuidanceSourceType } from "../types.js";
-import {RelevantTag, Tag} from "../models/Tag.js";
+import { RelevantTag, Tag } from "../models/Tag.js";
 
 const GuidanceSourceType = {
   BEST_PRACTICE: 'BEST_PRACTICE' as const,
@@ -1128,6 +1128,9 @@ export async function getRelevantGuidanceForPlan(
   }
 
   const placeholders: string = Array.from(distinctTagIds).map(() => '?').join(',');
+  // The second query, which gets the guidance of every org in the plan's `planGuidance` table, leaves out 
+  // the user's affiliation and the template owner, because the first query already returns them.
+  // UNION only removes identical rows, but the types were different, so the second query would return duplicates of the first query's rows.
   const sql = `
     SELECT
       IF(gg.bestPractice = 1, 'bestPractice', CONCAT('affiliation-', a.uri)) AS id,
@@ -1157,6 +1160,7 @@ export async function getRelevantGuidanceForPlan(
           JOIN versionedGuidance AS vg ON vg.versionedGuidanceGroupId = vgg.id
             JOIN tags AS t ON t.id = vg.tagId
     WHERE pg.planId = ? AND pg.userId = ? AND vgg.bestPractice != 1
+      AND pg.affiliationId NOT IN (?, ?)
       AND vg.tagId IN (${placeholders});
   `;
 
@@ -1167,6 +1171,9 @@ export async function getRelevantGuidanceForPlan(
     ...distinctTagIds,
     planId.toString(),
     context.token.id.toString(),
+    // NOT IN with a NULL matches nothing, so use '' for a missing affiliation or owner
+    context.token.affiliationId ?? '',
+    versionedTemplate.ownerId ?? '',
     ...distinctTagIds
   ];
 
@@ -1221,7 +1228,6 @@ export async function getRelevantGuidanceForPlan(
  * @param guidanceCustomizations the list of guidance customizations for the versioned question
  * @param relevantTags the set of relevant tags for the versioned question
  * @param availableGuidance the list of available guidance sources
- * @param versionedTemplate the VersionedTemplate object
  * @param versionedQuestion the VersionedQuestion object
  * @returns a Promise that resolves to a Map of GuidanceSource objects keyed by their ID
  * with guidance relevant to the specified question
@@ -1232,7 +1238,6 @@ export function getRelevantGuidanceForVersionedQuestion(
   guidanceCustomizations: VersionedQuestionCustomization[],
   relevantTags: Set<RelevantTag>,
   availableGuidance: GuidanceSource[],
-  versionedTemplate: VersionedTemplate,
   versionedQuestion: VersionedQuestion
 ): GuidanceSource[] {
   // Load the GuidanceSources relevant to this question based on the question's tags
@@ -1250,14 +1255,8 @@ export function getRelevantGuidanceForVersionedQuestion(
     }));
     const matchingItems: GuidanceItem[] = Array.from(itemSet);
 
-    // Add any question specific guidance and sample text added by the template owner
-    if (versionedQuestion.guidanceText && gs.id === `affiliation-${versionedTemplate.ownerId}`) {
-      matchingItems.push({
-        id: null,
-        title: null,
-        guidanceText: versionedQuestion.guidanceText
-      });
-    }
+    // The template owner's section and question guidance and sample are added by
+    // getPlanSectionsAndQuestions, so they aren't added here too
 
     return [gs.id, { ...gs, items: matchingItems }];
   }));

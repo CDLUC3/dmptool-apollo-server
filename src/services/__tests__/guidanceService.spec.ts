@@ -1028,6 +1028,40 @@ describe("getRelevantGuidanceForPlan", () => {
     jest.clearAllMocks();
   });
 
+  it("leaves the user's affiliation and the template owner out of the selected guidance, so their guidance isn't added twice", async () => {
+    const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan("testing", context, 42, mockTemplate, new Set([{ tagId: 7 }]));
+
+    const [, sql, vals] = mockPlanGuidanceQuery.mock.calls[0];
+    // MySqlModel.query runs the statement as one line, so check it that way
+    const oneLine = sql.split(/\s+/).join(" ");
+    expect(oneLine).not.toContain("--");
+    expect(oneLine).toContain("AND pg.affiliationId NOT IN (?, ?) AND vg.tagId IN (?);");
+    expect(vals).toEqual([
+      context.token.affiliationId,
+      mockTemplate.ownerId,
+      context.token.affiliationId,
+      "7",
+      "42",
+      context.token.id.toString(),
+      context.token.affiliationId,
+      mockTemplate.ownerId,
+      "7",
+    ]);
+  });
+
+  it("passes '' rather than NULL for a missing affiliation or owner, so selected guidance still loads", async () => {
+    context.token.affiliationId = undefined;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan("testing", context, 42, {} as any, new Set([{ tagId: 7 }]));
+
+    const [, , vals] = mockPlanGuidanceQuery.mock.calls[0];
+    expect(vals.slice(6, 8)).toEqual(["", ""]);
+  });
+
   it("groups guidance rows by source and merges same-tag entries", async () => {
     const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
     const tags = new Set([
@@ -1126,7 +1160,7 @@ describe("getRelevantGuidanceForPlan", () => {
 });
 
 describe("getRelevantGuidanceForVersionedQuestion", () => {
-  it("filters to matching tags, appends question-level guidance, and adds user customization guidance", () => {
+  it("filters to matching tags and adds user customization guidance, leaving the question's own guidance to getPlanSectionsAndQuestions", () => {
     const affiliation = {
       uri: "https://ror.org/user-org",
       displayName: "User Org",
@@ -1186,7 +1220,6 @@ describe("getRelevantGuidanceForVersionedQuestion", () => {
       customizations,
       relevantTags,
       availableGuidance,
-      template,
       question
     );
 
@@ -1198,10 +1231,7 @@ describe("getRelevantGuidanceForVersionedQuestion", () => {
         }),
         expect.objectContaining({
           id: `affiliation-${template.ownerId}`,
-          items: expect.arrayContaining([
-            { id: 10, title: undefined, guidanceText: "Owner tag guidance", sampleText: "Sample text" },
-            { id: null, title: null, guidanceText: "Question guidance" },
-          ]),
+          items: [{ id: 10, title: undefined, guidanceText: "Owner tag guidance", sampleText: "Sample text" }],
         }),
         expect.objectContaining({
           id: `customization-${affiliation.uri}`,

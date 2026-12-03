@@ -32,6 +32,7 @@ jest.unstable_mockModule('../../datasources/openSearch.js', () => ({
 }));
 
 import type { MyContext } from '../../context.js';
+import type { GuidanceSource } from '../guidanceService.js';
 const { logger } = await import("../../logger.js");
 import {
   createDefaultAnswersForPlan,
@@ -680,7 +681,7 @@ describe('getPlanSectionsAndQuestions', () => {
       new VersionedQuestion({ id: 1, versionedSectionId: sectionId, displayOrder: 1, questionText: 'Q1', json: '{"type":"textArea"}', sampleText: '<p>Sample</p>', useSampleTextAsDefault: true }),
       new VersionedQuestion({ id: 2, versionedSectionId: sectionId, displayOrder: 2, questionText: 'Q2', json: '{"type":"textArea"}' }),
     ]);
-    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _ids, type) => (
+    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _customizationId, _ids, type) => (
       type === 'BASE'
         ? [
           new VersionedCustomQuestion({ id: 30, versionedSectionId: sectionId, versionedSectionType: 'BASE', questionText: 'Custom', json: '{"type":"textArea"}', sampleText: '<p>Custom sample</p>', useSampleTextAsDefault: true }),
@@ -712,6 +713,22 @@ describe('getPlanSectionsAndQuestions', () => {
     ]);
   });
 
+  it("asks only for the custom questions of the plan's own customization", async () => {
+    const spy = jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockResolvedValue([]);
+    jest.spyOn(VersionedSectionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+    jest.spyOn(VersionedQuestionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+    jest.spyOn(VersionedCustomSection, 'findByCustomizationId').mockResolvedValue([]);
+
+    await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7, versionedTemplateCustomizationId: 55 }));
+    expect(spy).toHaveBeenCalledWith('test', context, 55, [sectionId], 'BASE');
+    expect(spy).toHaveBeenCalledWith('test', context, 55, [], 'CUSTOM');
+
+    spy.mockClear();
+    await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7 }));
+    // A plan made from the template itself has no customization, so it gets no custom questions
+    expect(spy).toHaveBeenCalledWith('test', context, undefined, [sectionId], 'BASE');
+  });
+
   it('matches custom sections by customSectionId, not by the versioned custom section id', async () => {
     const customSectionId = 12;
     const versionedCustomizationId = 55;
@@ -734,7 +751,7 @@ describe('getPlanSectionsAndQuestions', () => {
       }),
     ]);
     jest.spyOn(VersionedQuestion, 'findByVersionedSectionIds').mockResolvedValue([]);
-    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _ids, type) => (
+    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _customizationId, _ids, type) => (
       type === 'CUSTOM'
         ? [new VersionedCustomQuestion({ id: 40, customQuestionId: 4, versionedSectionId: customSectionId, versionedSectionType: 'CUSTOM', questionText: 'Custom Q', json: '{"type":"textArea"}', guidanceText: 'Question guidance' })]
         : []
@@ -758,6 +775,131 @@ describe('getPlanSectionsAndQuestions', () => {
     expect(sections[0].requirements).toEqual('<p>Reqs</p>');
     expect(sections[0].questions).toHaveLength(1);
     expect(sections[0].questions[0].guidanceSources[0].items[0].guidanceText).toEqual('Section guidance\n\nQuestion guidance');
+  });
+
+  describe("the template owner's section and question guidance", () => {
+    const ownerUri = 'https://ror.org/owner';
+    const userUri = () => context.token.affiliationId;
+
+    beforeEach(() => {
+      jest.spyOn(Affiliation, 'findByURI').mockImplementation(async (_ref, _context, uri) => buildAffiliation(uri));
+      jest.spyOn(VersionedSection, 'findByIds').mockResolvedValue([new VersionedSection({ id: sectionId, displayOrder: 1, guidance: 'Section guidance' })]);
+      jest.spyOn(VersionedQuestion, 'findByVersionedSectionIds').mockResolvedValue([
+        new VersionedQuestion({ id: 1, versionedSectionId: sectionId, displayOrder: 1, questionText: 'Q1', json: '{"type":"textArea"}', guidanceText: 'Question guidance', sampleText: 'Sample' }),
+      ]);
+      jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockResolvedValue([]);
+      jest.spyOn(Tag, 'findTagIdsForVersionedTemplateId').mockResolvedValue(new Set([{ versionedQuestionId: 1, tagId: 5 }]));
+    });
+
+    const guidanceRow = (uri: string, type: string) => ({
+      id: `affiliation-${uri}`, label: uri, shortName: uri, uri, type, tagId: 5, tagName: 'Storage & security', guidanceText: `${uri} tag guidance`,
+    });
+    const tabs = (sources: GuidanceSource[]) => sources.map(({ id, items }) => ({ id, items: items.map(({ title, guidanceText, sampleText }) => ({ title, guidanceText, sampleText })) }));
+
+    it("adds them once, with the sample, when the user's org owns the template", async () => {
+      jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(new VersionedTemplate({ id: 7, ownerId: userUri() }));
+      jest.spyOn(PlanGuidance, 'query').mockResolvedValue([guidanceRow(userUri(), 'USER_AFFILIATION')]);
+
+      const sections = await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7 }));
+
+      expect(tabs(sections[0].questions[0].guidanceSources)).toEqual([
+        {
+          id: `affiliation-${userUri()}`,
+          items: [
+            { title: 'Storage & security', guidanceText: `${userUri()} tag guidance`, sampleText: undefined },
+            { title: null, guidanceText: 'Section guidance\n\nQuestion guidance', sampleText: 'Sample' },
+          ],
+        },
+      ]);
+    });
+
+    it("adds them to the template owner's tab, not the customizing org's", async () => {
+      jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(new VersionedTemplate({ id: 7, ownerId: ownerUri }));
+      jest.spyOn(VersionedTemplateCustomization, 'findById').mockResolvedValue(new VersionedTemplateCustomization({ id: 55, affiliationId: userUri() }));
+      jest.spyOn(VersionedSectionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+      jest.spyOn(VersionedQuestionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+      jest.spyOn(VersionedCustomSection, 'findByCustomizationId').mockResolvedValue([]);
+      jest.spyOn(PlanGuidance, 'query').mockResolvedValue([guidanceRow(userUri(), 'USER_AFFILIATION'), guidanceRow(ownerUri, 'TEMPLATE_OWNER')]);
+
+      const sections = await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7, versionedTemplateCustomizationId: 55 }));
+
+      expect(tabs(sections[0].questions[0].guidanceSources)).toEqual([
+        { id: `affiliation-${userUri()}`, items: [{ title: 'Storage & security', guidanceText: `${userUri()} tag guidance`, sampleText: undefined }] },
+        {
+          id: `affiliation-${ownerUri}`,
+          items: [
+            { title: 'Storage & security', guidanceText: `${ownerUri} tag guidance`, sampleText: undefined },
+            { title: null, guidanceText: 'Section guidance\n\nQuestion guidance', sampleText: 'Sample' },
+          ],
+        },
+      ]);
+    });
+
+    describe('on a custom question added to one of the template sections', () => {
+      const customQuestion = () => new VersionedCustomQuestion({
+        id: 30, versionedSectionId: sectionId, versionedSectionType: 'BASE', pinnedVersionedQuestionType: 'BASE', pinnedVersionedQuestionId: 1,
+        questionText: 'Custom', json: '{"type":"textArea"}', guidanceText: 'Custom question guidance',
+      });
+
+      beforeEach(() => {
+        jest.spyOn(VersionedSectionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+        jest.spyOn(VersionedQuestionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+        jest.spyOn(VersionedCustomSection, 'findByCustomizationId').mockResolvedValue([]);
+        jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _customizationId, _ids, type) => (
+          type === 'BASE' ? [customQuestion()] : []
+        ));
+        jest.spyOn(PlanGuidance, 'query').mockResolvedValue([]);
+      });
+
+      it("shows the template owner's section guidance after the customizing org's guidance", async () => {
+        const customizerUri = 'https://ror.org/customizer';
+        jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(new VersionedTemplate({ id: 7, ownerId: ownerUri }));
+        jest.spyOn(VersionedTemplateCustomization, 'findById').mockResolvedValue(new VersionedTemplateCustomization({ id: 55, affiliationId: customizerUri }));
+
+        const sections = await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7, versionedTemplateCustomizationId: 55 }));
+        const custom = sections[0].questions.find((q) => q.customQuestionId === 30);
+
+        expect(tabs(custom.guidanceSources)).toEqual([
+          { id: `affiliation-${customizerUri}`, items: [{ title: null, guidanceText: 'Custom question guidance', sampleText: undefined }] },
+          { id: `affiliation-${ownerUri}`, items: [{ title: null, guidanceText: 'Section guidance', sampleText: undefined }] },
+        ]);
+        expect(custom.guidanceSources[1]).toMatchObject({ type: 'TEMPLATE_OWNER', orgURI: ownerUri, hasGuidance: true });
+      });
+
+      it('keeps one tab, customization first, when the template owner customized its own template', async () => {
+        jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(new VersionedTemplate({ id: 7, ownerId: ownerUri }));
+        jest.spyOn(VersionedTemplateCustomization, 'findById').mockResolvedValue(new VersionedTemplateCustomization({ id: 55, affiliationId: ownerUri }));
+
+        const sections = await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7, versionedTemplateCustomizationId: 55 }));
+        const custom = sections[0].questions.find((q) => q.customQuestionId === 30);
+
+        expect(tabs(custom.guidanceSources)).toEqual([
+          {
+            id: `affiliation-${ownerUri}`,
+            items: [
+              { title: null, guidanceText: 'Custom question guidance', sampleText: undefined },
+              { title: null, guidanceText: 'Section guidance', sampleText: undefined },
+            ],
+          },
+        ]);
+      });
+    });
+
+    it("creates the template owner's tab when the owner has no tag guidance", async () => {
+      jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(new VersionedTemplate({ id: 7, ownerId: ownerUri }));
+      jest.spyOn(PlanGuidance, 'query').mockResolvedValue([]);
+
+      const sections = await getPlanSectionsAndQuestions('test', context, new Plan({ id: 5, versionedTemplateId: 7 }));
+
+      expect(sections[0].questions[0].guidanceSources).toEqual([
+        expect.objectContaining({
+          id: `affiliation-${ownerUri}`,
+          type: 'TEMPLATE_OWNER',
+          orgURI: ownerUri,
+          items: [expect.objectContaining({ guidanceText: 'Section guidance\n\nQuestion guidance', sampleText: 'Sample' })],
+        }),
+      ]);
+    });
   });
 
   it('does not throw when a custom section cannot be found', async () => {

@@ -58,6 +58,7 @@ const { VersionedTemplateCustomization } = await import('../../models/VersionedT
 const { VersionedQuestionCustomization } = await import('../../models/VersionedQuestionCustomization.js');
 const { Affiliation } = await import('../../models/Affiliation.js');
 const { Plan } = await import('../../models/Plan.js');
+const { Tag } = await import('../../models/Tag.js');
 
 
 let testServer: ApolloServer;
@@ -325,6 +326,44 @@ describe('versionedQuestion resolvers', () => {
         expect.any(Object),
         1
       );
+    });
+
+    it('should resolve the published tags via chained resolver', async () => {
+      const mockQuestion = {
+        id: 1,
+        questionText: 'Test question',
+        required: false,
+        versionedTemplateId: 10,
+        versionedSectionId: 5,
+      };
+
+      jest.spyOn(VersionedQuestion, 'findById').mockResolvedValue(mockQuestion as InstanceType<typeof VersionedQuestion>);
+      jest.spyOn(VersionedQuestionCustomization, 'findByVersionedCustomizationAndVersionedQuestion').mockResolvedValue(null as InstanceType<typeof VersionedQuestionCustomization>);
+      jest.spyOn(Tag, 'findByVersionedQuestionId').mockResolvedValue([
+        { id: 1, name: 'Storage & security' },
+        { id: 3, name: 'Data sharing' },
+      ] as InstanceType<typeof Tag>[]);
+
+      const tagsQuery = `
+        query publishedQuestion($versionedQuestionId: Int!, $planId: Int) {
+          publishedQuestion(versionedQuestionId: $versionedQuestionId, planId: $planId) {
+            id
+            tags {
+              id
+              name
+            }
+          }
+        }
+      `;
+
+      const result = await executeQuery(tagsQuery, { versionedQuestionId: 1, planId }, researcherToken);
+
+      expect(result.body.singleResult.errors).toBeUndefined();
+      expect(result.body.singleResult.data.publishedQuestion.tags).toEqual([
+        { id: 1, name: 'Storage & security' },
+        { id: 3, name: 'Data sharing' },
+      ]);
+      expect(Tag.findByVersionedQuestionId).toHaveBeenCalledWith('Chained VersionedQuestion.tags', expect.any(Object), 1);
     });
 
     it('should resolve ownerAffiliation via chained resolver', async () => {

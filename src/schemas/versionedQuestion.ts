@@ -65,6 +65,8 @@ export const typeDefs = gql`
     versionedQuestionConditions: [VersionedQuestionCondition!]
     "Owner affiliation for the question"
     ownerAffiliation: Affiliation
+    "The tags associated with this VersionedQuestion"
+    tags: [Tag]
   }
 
   "A collection of errors related to the VersionedQuestion"

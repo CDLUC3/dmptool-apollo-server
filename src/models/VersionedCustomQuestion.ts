@@ -422,10 +422,14 @@ export class VersionedCustomQuestion extends MySqlModel {
   }
 
   /**
-   * Find all the custom questions by their versionedSectionIds and section type
+   * Find the custom questions of one published customization by their versionedSectionIds
+   * and section type. Other organizations' customizations of the same template can add
+   * custom questions to the same base sections, so the customization must be given.
    *
    * @param reference The reference to use for logging
    * @param context The Apollo context
+   * @param versionedTemplateCustomizationId The published customization (e.g. the one a plan
+   * was created with). With none, there are no custom questions
    * @param versionedSectionIds The versionedSectionIds to search for
    * @param sectionType The type of section the custom question is attached to (base or custom).
    * @returns An array of VersionedCustomQuestions or an empty array if none were found.
@@ -433,20 +437,24 @@ export class VersionedCustomQuestion extends MySqlModel {
   static async findByVersionedSectionIdsAndType(
     reference: string,
     context: MyContext,
+    versionedTemplateCustomizationId: number | null | undefined,
     versionedSectionIds: number[],
     sectionType: 'BASE' | 'CUSTOM'
   ): Promise<VersionedCustomQuestion[]> {
-    if (versionedSectionIds.length === 0) return [];
+    if (!versionedTemplateCustomizationId || versionedSectionIds.length === 0) return [];
 
     const placeholders: string = versionedSectionIds.map((): string => '?').join(',');
+    // Not limited to the active version: a plan keeps the customization version it was created with
     const sql = `SELECT vcq.* FROM versionedCustomQuestions as vcq
-      JOIN versionedTemplateCustomizations as vtc
-        ON vcq.versionedTemplateCustomizationId = vtc.id
-      WHERE vcq.versionedSectionType = ?
+      WHERE vcq.versionedTemplateCustomizationId = ?
+        AND vcq.versionedSectionType = ?
         AND vcq.versionedSectionId IN (${placeholders})
-        AND vtc.active = 1
       ORDER BY vcq.pinnedVersionedQuestionType ASC, vcq.pinnedVersionedQuestionId ASC`;
-    const vals: string[] = [sectionType, ...versionedSectionIds.map((id: number): string => id.toString())];
+    const vals: string[] = [
+      versionedTemplateCustomizationId.toString(),
+      sectionType,
+      ...versionedSectionIds.map((id: number): string => id.toString()),
+    ];
     const results: unknown[] = await VersionedCustomQuestion.query(context, sql, vals, reference);
     return Array.isArray(results) ? results.map((entry: unknown): VersionedCustomQuestion => new VersionedCustomQuestion(entry)) : [];
   }

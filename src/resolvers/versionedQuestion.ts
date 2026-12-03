@@ -14,6 +14,7 @@ import { VersionedTemplate } from "../models/VersionedTemplate.js";
 import { VersionedTemplateCustomization } from "../models/VersionedTemplateCustomization.js";
 import { VersionedQuestionCustomization } from "../models/VersionedQuestionCustomization.js";
 import { Affiliation } from "../models/Affiliation.js";
+import { Tag } from "../models/Tag.js";
 import { PublishedQuestionResult } from "../services/planService.js";
 
 export const resolvers: Resolvers = {
@@ -259,6 +260,13 @@ export const resolvers: Resolvers = {
         context,
         parent.id
       );
+    },
+    // Chained resolver to return the Tags of the VersionedQuestion, as published
+    tags: async (parent, _, context: MyContext): Promise<Tag[]> => {
+      if (parent.id == null) {
+        return [];
+      }
+      return await Tag.findByVersionedQuestionId('Chained VersionedQuestion.tags', context, parent.id);
     },
     ownerAffiliation: async (parent, _, context: MyContext): Promise<Affiliation | null> => {
       const reference = 'VersionedQuestion.ownerAffiliation resolver';

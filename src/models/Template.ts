@@ -51,6 +51,9 @@ export class TemplateSearchResult {
   }
 
   // Return the templates associated with the Affiliation and search term
+  // SQL expression for a sortable cursor built from the template's modified date and id
+  static modifiedCursorField = 'CONCAT(DATE_FORMAT(t.modified, \'%Y-%m-%d %H:%i:%s\'), \'-\', LPAD(t.id, 12, \'0\'))';
+
   static async findByAffiliationIdAndTerm(
     reference: string,
     context: MyContext,
@@ -83,7 +86,9 @@ export class TemplateSearchResult {
       opts = options as PaginationOptionsForOffsets;
     } else {
       opts = options as PaginationOptionsForCursors;
-      opts.cursorField = 't.id';
+      // Use a composite cursor of the modified date and zero-padded id so that cursor pagination returns the
+      // most recently modified templates first, with the id as a tie-breaker (e.g. `2026-01-01 12:00:00-000000000123`)
+      opts.cursorField = TemplateSearchResult.modifiedCursorField;
     }
 
     const hydrationSelect = 'SELECT t.id, t.name, t.description, t.latestPublishVisibility, t.bestPractice, t.isDirty, ' +

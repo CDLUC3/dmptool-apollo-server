@@ -198,6 +198,7 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Updated `publicPlansSearch`: added a `created,asc` sort; the default `featured` sort now puts the newest plans first among featured and non-featured plans; the subjects filter now uses `research_domain_id.keyword`, the field the subjects facet is built from; `ownerName` is now "Given Surname" (or `null`) instead of "Given, Surname"; and a plan that's in the search index but not in the database is now left out and logged, instead of failing the whole search [#565]
 - Updated `searchIndex` in `indexDMPService` to look up the names of facet funders and institutions that aren't on the current page of results [#565]
 - Replaced `queryWithPagination` function with `queryWithOptimizedPagination`

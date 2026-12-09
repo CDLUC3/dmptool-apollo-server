@@ -2,6 +2,7 @@ import { MyContext } from "../context.js";
 import { PaginatedQueryResults, PaginationOptions, PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
 import { defaultLanguageId, supportedLanguages } from "./Language.js";
 import { MySqlModel } from "./MySqlModel.js";
+import { VersionedTemplate } from "./VersionedTemplate.js";
 import { prepareObjectForLogs } from "../logger.js";
 import { isNullOrUndefined } from "../utils/helpers.js";
 
@@ -231,7 +232,11 @@ export class Template extends MySqlModel {
   async delete(context: MyContext): Promise<Template> {
     if (this.id) {
       const original = await Template.findById('Template.delete', context, this.id);
-      // Associated TemplateCollaborators and VersionedTemplates will be deletd automatically by MySQL
+      // Its VersionedTemplates are kept, so take them out of use first
+      if (!(await VersionedTemplate.deactivateByTemplateId('Template.delete', context, this.id))) {
+        return null;
+      }
+      // Associated TemplateCollaborators will be deleted automatically by MySQL
       const result = await Template.delete(context, this.tableName, this.id, 'Template.delete');
       if (result) {
         return original;

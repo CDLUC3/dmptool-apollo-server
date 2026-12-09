@@ -1130,6 +1130,18 @@ describe('VersionedTemplate', () => {
       expect(localQuery).toHaveBeenCalledTimes(1);
       expect(localQuery).toHaveBeenLastCalledWith(context, expectedSql, [templateId.toString()], 'Test');
     });
+
+    // query returns an empty list when the statement failed
+    it('says whether the update ran', async () => {
+      localQuery.mockResolvedValueOnce([{ affectedRows: 0 }]);
+      expect(await VersionedTemplate.deactivateByTemplateId('Test', context, templateId)).toBe(true);
+
+      localQuery.mockResolvedValueOnce([]);
+      expect(await VersionedTemplate.deactivateByTemplateId('Test', context, templateId)).toBe(false);
+
+      localQuery.mockResolvedValueOnce(undefined);
+      expect(await VersionedTemplate.deactivateByTemplateId('Test', context, templateId)).toBe(false);
+    });
   });
 
   describe('by owner', () => {

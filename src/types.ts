@@ -6540,8 +6540,8 @@ export type VersionedGuidanceGroup = {
   errors?: Maybe<VersionedGuidanceGroupErrors>;
   /** The GuidanceGroup this is a snapshot of */
   guidanceGroup?: Maybe<GuidanceGroup>;
-  /** The GuidanceGroup this is a snapshot of */
-  guidanceGroupId: Scalars['Int']['output'];
+  /** The GuidanceGroup this is a snapshot of, or null when that guidance group has since been deleted */
+  guidanceGroupId?: Maybe<Scalars['Int']['output']>;
   /** The unique identifier for the Object */
   id?: Maybe<Scalars['Int']['output']>;
   /** The timestamp when the Object was last modified */
@@ -9976,7 +9976,7 @@ export type VersionedGuidanceGroupResolvers<ContextType = MyContext, ParentType 
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['VersionedGuidanceGroupErrors']>, ParentType, ContextType>;
   guidanceGroup?: Resolver<Maybe<ResolversTypes['GuidanceGroup']>, ParentType, ContextType>;
-  guidanceGroupId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  guidanceGroupId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;

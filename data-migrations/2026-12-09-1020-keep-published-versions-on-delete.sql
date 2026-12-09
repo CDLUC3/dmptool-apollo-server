@@ -14,3 +14,19 @@ ALTER TABLE versionedTemplates
 ALTER TABLE versionedTemplates
   ADD CONSTRAINT fk_vTemplates_templateId_setnull
     FOREIGN KEY (templateId) REFERENCES templates(id) ON DELETE SET NULL;
+
+ALTER TABLE versionedGuidanceGroups
+  MODIFY guidanceGroupId int unsigned NULL;
+ALTER TABLE versionedGuidanceGroups
+  DROP FOREIGN KEY fk_vgg_guidanceGroupId;
+ALTER TABLE versionedGuidanceGroups
+  ADD CONSTRAINT fk_vgg_guidanceGroupId_setnull
+    FOREIGN KEY (guidanceGroupId) REFERENCES guidanceGroups(id) ON DELETE SET NULL;
+
+ALTER TABLE versionedGuidance
+  MODIFY guidanceId int unsigned NULL;
+ALTER TABLE versionedGuidance
+  DROP FOREIGN KEY fk_vg_guidanceId;
+ALTER TABLE versionedGuidance
+  ADD CONSTRAINT fk_vg_guidanceId_setnull
+    FOREIGN KEY (guidanceId) REFERENCES guidance(id) ON DELETE SET NULL;

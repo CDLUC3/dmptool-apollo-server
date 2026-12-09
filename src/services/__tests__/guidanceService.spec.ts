@@ -605,6 +605,25 @@ describe("getAffiliationsWithGuidanceForTemplate", () => {
     expect(result).toEqual(["https://ror.org/yale"]);
   });
 
+  // A published guidance text outlives its editable one, and plans show the published text
+  it("finds affiliations by their published guidance, not the editable text", async () => {
+    mockVersionedTemplateFindById.mockResolvedValue({ id: 1, ownerId: "https://example.org/affiliations/1" });
+
+    mockAffiliationQuery
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ affiliationId: "https://example.org/affiliations/2" }]);
+
+    mockPlanGuidanceQuery.mockResolvedValue([{ tagId: 1 }]);
+
+    const result = await guidanceService.getAffiliationsWithGuidanceForTemplate(context, 1);
+
+    expect(result).toEqual(["https://example.org/affiliations/2"]);
+    const tagQuery = mockAffiliationQuery.mock.calls[2][1] as string;
+    expect(tagQuery).toContain("vg.guidanceText");
+    expect(tagQuery).not.toContain("JOIN guidance g");
+  });
+
   it("does not duplicate template owner URI if they match user affiliation", async () => {
     const mockTemplate = { id: 1, ownerId: "https://ror.org/021nxhr62" };
     const userContext = {
@@ -1373,6 +1392,20 @@ describe("getRelevantGuidanceForPlan", () => {
 
     const [, , vals] = mockPlanGuidanceQuery.mock.calls[0];
     expect(vals.slice(8, 11)).toEqual(["", "", ""]);
+  });
+
+  // A published group keeps its older versions, so every branch reads only the one in use
+  it("reads only the active version of a group the user selected", async () => {
+    const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan("testing", context, 42, mockTemplate, new Set([{ tagId: 7 }]));
+
+    const sql = mockPlanGuidanceQuery.mock.calls[0][1] as string;
+    const [automatic, userSelected] = sql.split("UNION");
+    expect(automatic).toMatch(/vgg\.active = 1/);
+    expect(userSelected).toContain("'USER_SELECTED' AS type");
+    expect(userSelected).toMatch(/vgg\.active = 1/);
   });
 
   it("groups guidance rows by source and merges same-tag entries", async () => {

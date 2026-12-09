@@ -334,7 +334,7 @@ describe('VersionedGuidanceGroup.deactivateAll', () => {
   });
 
   it('should call query with correct params to deactivate all versions', async () => {
-    localQuery.mockResolvedValueOnce({});
+    localQuery.mockResolvedValueOnce([{ affectedRows: 1 }]);
     const result = await VersionedGuidanceGroup.deactivateAll('VersionedGuidanceGroup query', context, guidanceGroupId);
     const expectedSql = 'UPDATE versionedGuidanceGroups SET active = 0 WHERE guidanceGroupId = ?';
     expect(localQuery).toHaveBeenCalledTimes(1);
@@ -342,10 +342,17 @@ describe('VersionedGuidanceGroup.deactivateAll', () => {
     expect(result).toBe(true);
   });
 
+  // query returns an empty list when the statement failed
   it('should return false if the query fails', async () => {
-    localQuery.mockResolvedValueOnce(null);
+    localQuery.mockResolvedValueOnce([]);
     const result = await VersionedGuidanceGroup.deactivateAll('VersionedGuidanceGroup query', context, guidanceGroupId);
     expect(localQuery).toHaveBeenCalledTimes(1);
+    expect(result).toBe(false);
+  });
+
+  it('should return false if the query returns nothing', async () => {
+    localQuery.mockResolvedValueOnce(undefined);
+    const result = await VersionedGuidanceGroup.deactivateAll('VersionedGuidanceGroup query', context, guidanceGroupId);
     expect(result).toBe(false);
   });
 

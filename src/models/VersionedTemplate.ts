@@ -658,10 +658,31 @@ export class VersionedTemplate extends MySqlModel {
     return results.length > 0;
   }
 
+  // Check if any plans exist on a versionedTemplate of any template the affiliation owns
+  static async hasAssociatedPlansByOwner(reference: string, context: MyContext, ownerUri: string): Promise<boolean> {
+    const sql = 'SELECT p.id FROM plans AS p ' +
+      'JOIN versionedTemplates AS vt ON p.versionedTemplateId = vt.id ' +
+      'JOIN templates AS t ON vt.templateId = t.id ' +
+      'WHERE t.ownerId = ? LIMIT 1';
+    const results = await VersionedTemplate.query(context, sql, [ownerUri], reference);
+    return Array.isArray(results) && results.length > 0;
+  }
+
   // Deactivate all versionedTemplates for the given template
   static async deactivateByTemplateId(reference: string, context: MyContext, templateId: number): Promise<void> {
     const sql = 'UPDATE versionedTemplates SET active = 0 WHERE templateId = ?';
     await VersionedTemplate.query(context, sql, [templateId.toString()], reference);
+  }
+
+  // Deactivate all versionedTemplates of the templates the affiliation owns. The owner is read
+  // from the template, as its templates are what the database removes with an affiliation.
+  // Returns whether the update ran
+  static async deactivateByOwner(reference: string, context: MyContext, ownerUri: string): Promise<boolean> {
+    const sql = 'UPDATE versionedTemplates AS vt ' +
+      'JOIN templates AS t ON vt.templateId = t.id ' +
+      'SET vt.active = 0 WHERE t.ownerId = ?';
+    const result = await VersionedTemplate.query(context, sql, [ownerUri], reference);
+    return VersionedTemplate.statementRan(result);
   }
 
   // Fetch the latest version of the default best practice template

@@ -30,3 +30,30 @@ ALTER TABLE versionedGuidance
 ALTER TABLE versionedGuidance
   ADD CONSTRAINT fk_vg_guidanceId_setnull
     FOREIGN KEY (guidanceId) REFERENCES guidance(id) ON DELETE SET NULL;
+
+ALTER TABLE versionedTemplateCustomizations
+  MODIFY templateCustomizationId int unsigned NULL;
+ALTER TABLE versionedTemplateCustomizations
+  DROP FOREIGN KEY fk_vTemplateCust_templateId_cascade;
+ALTER TABLE versionedTemplateCustomizations
+  ADD CONSTRAINT fk_vTemplateCust_templateId_setnull
+    FOREIGN KEY (templateCustomizationId) REFERENCES templateCustomizations(id) ON DELETE SET NULL;
+
+ALTER TABLE versionedSectionCustomizations
+  MODIFY sectionCustomizationId int unsigned NULL;
+ALTER TABLE versionedSectionCustomizations
+  DROP FOREIGN KEY fk_vSectionCust_sectionId_cascade;
+ALTER TABLE versionedSectionCustomizations
+  ADD CONSTRAINT fk_vSectionCust_sectionId_setnull
+    FOREIGN KEY (sectionCustomizationId) REFERENCES sectionCustomizations(id) ON DELETE SET NULL;
+
+ALTER TABLE versionedCustomQuestions
+  MODIFY customQuestionId int unsigned NULL;
+ALTER TABLE versionedCustomQuestions
+  DROP FOREIGN KEY fk_vCustomQs_questionId_cascade;
+ALTER TABLE versionedCustomQuestions
+  ADD CONSTRAINT fk_vCustomQs_questionId_setnull
+    FOREIGN KEY (customQuestionId) REFERENCES customQuestions(id) ON DELETE SET NULL;
+
+ALTER TABLE versionedCustomSections
+  DROP FOREIGN KEY fk_vCustomSecs_sectionId_cascade;

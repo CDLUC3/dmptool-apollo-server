@@ -6388,8 +6388,8 @@ export type VersionedCustomQuestion = {
   created?: Maybe<Scalars['String']['output']>;
   /** The user who created the Object */
   createdById?: Maybe<Scalars['Int']['output']>;
-  /** The CustomQuestion this is a snapshot of */
-  customQuestionId: Scalars['Int']['output'];
+  /** The CustomQuestion this is a snapshot of, or null when that custom question has since been deleted */
+  customQuestionId?: Maybe<Scalars['Int']['output']>;
   /** Errors associated with the Object */
   errors?: Maybe<VersionedCustomQuestionErrors>;
   /** Guidance to help the user answer this question */
@@ -9891,7 +9891,7 @@ export type UserSearchResultsResolvers<ContextType = MyContext, ParentType exten
 export type VersionedCustomQuestionResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['VersionedCustomQuestion'] = ResolversParentTypes['VersionedCustomQuestion']> = {
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  customQuestionId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  customQuestionId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['VersionedCustomQuestionErrors']>, ParentType, ContextType>;
   guidanceText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;

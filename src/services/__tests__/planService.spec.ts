@@ -777,6 +777,72 @@ describe('getPlanSectionsAndQuestions', () => {
     expect(sections[0].questions[0].guidanceSources[0].items[0].guidanceText).toEqual('Section guidance\n\nQuestion guidance');
   });
 
+  // The sections of a plan on a customised template that has one custom section (12, with
+  // guidance) and one custom question
+  async function sectionsOfCustomisedPlan(options: {
+    progress: InstanceType<typeof PlanSectionProgress>[];
+    baseSections?: InstanceType<typeof VersionedSection>[];
+    customQuestion: InstanceType<typeof VersionedCustomQuestion>;
+  }) {
+    const versionedCustomizationId = 55;
+
+    jest.spyOn(PlanSectionProgress, 'findByPlanId').mockResolvedValue(options.progress);
+    jest.spyOn(VersionedSection, 'findByIds').mockResolvedValue(options.baseSections ?? []);
+    jest.spyOn(VersionedCustomSection, 'findByCustomizationId').mockResolvedValue([
+      new VersionedCustomSection({
+        id: 900,
+        customSectionId: 12,
+        versionedTemplateCustomizationId: versionedCustomizationId,
+        name: 'Custom',
+        guidance: 'Example section guidance',
+      }),
+    ]);
+    jest.spyOn(VersionedQuestion, 'findByVersionedSectionIds').mockResolvedValue([]);
+    jest.spyOn(VersionedCustomQuestion, 'findByVersionedSectionIdsAndType').mockImplementation(async (_ref, _context, _customizationId, _ids, type) => (
+      type === options.customQuestion.versionedSectionType ? [options.customQuestion] : []
+    ));
+    jest.spyOn(Answer, 'findFilledAnswersByPlanId').mockResolvedValue([]);
+    jest.spyOn(Answer, 'findByPlanId').mockResolvedValue([]);
+    jest.spyOn(VersionedSectionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+    jest.spyOn(VersionedQuestionCustomization, 'findByVersionedCustomizationAndVersionedSectionIds').mockResolvedValue([]);
+
+    return await getPlanSectionsAndQuestions(
+      'test',
+      context,
+      new Plan({ id: 5, versionedTemplateId: 7, versionedTemplateCustomizationId: versionedCustomizationId }),
+    );
+  }
+
+  // A published custom question outlives the question it was published from
+  it('adds the custom section guidance to a custom question whose original was deleted', async () => {
+    const sections = await sectionsOfCustomisedPlan({
+      progress: [
+        new PlanSectionProgress({ sectionType: 'CUSTOM', customSectionId: 12, title: 'Custom', displayOrder: 1, totalQuestions: 1, answeredQuestions: 0 }),
+      ],
+      customQuestion: new VersionedCustomQuestion({ id: 40, customQuestionId: null, versionedSectionId: 12, versionedSectionType: 'CUSTOM', questionText: 'Custom Q', json: '{"type":"textArea"}', guidanceText: 'Question guidance' }),
+    });
+
+    expect(sections[0].questions).toHaveLength(1);
+    expect(sections[0].questions[0].guidanceSources[0].items[0].guidanceText)
+      .toEqual('Example section guidance\n\nQuestion guidance');
+  });
+
+  // Base and custom section ids come from different tables, so the same number can be both
+  it('does not add a custom section guidance to a custom question in a base section', async () => {
+    const sections = await sectionsOfCustomisedPlan({
+      progress: [
+        new PlanSectionProgress({ sectionType: 'BASE', versionedSectionId: 12, title: 'Base', displayOrder: 1, totalQuestions: 1, answeredQuestions: 0 }),
+        new PlanSectionProgress({ sectionType: 'CUSTOM', customSectionId: 12, title: 'Custom', displayOrder: 2, totalQuestions: 0, answeredQuestions: 0 }),
+      ],
+      baseSections: [new VersionedSection({ id: 12, sectionId: 1, versionedTemplateId: 7, name: 'Base' })],
+      customQuestion: new VersionedCustomQuestion({ id: 41, customQuestionId: 4, versionedSectionId: 12, versionedSectionType: 'BASE', questionText: 'Custom Q', json: '{"type":"textArea"}', guidanceText: 'Question guidance' }),
+    });
+
+    const base = sections.find((s) => s.versionedSectionId === 12);
+    expect(base.questions).toHaveLength(1);
+    expect(base.questions[0].guidanceSources[0].items[0].guidanceText).toEqual('Question guidance');
+  });
+
   it("gives a custom section's questions no tag guidance, since their tags can't be set yet", async () => {
     const customSectionId = 12;
     jest.spyOn(Affiliation, 'findByURI').mockImplementation(async (_ref, _context, uri) => buildAffiliation(uri));

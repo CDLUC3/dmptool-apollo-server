@@ -120,4 +120,16 @@ export class VersionedGuidanceGroup extends MySqlModel {
     const result = await VersionedGuidanceGroup.query(context, sql, [guidanceGroupId?.toString()], reference);
     return result !== null;
   }
+
+  // Deactivate all versions of the affiliation's guidance groups. Returns whether the update ran
+  static async deactivateByAffiliationId(reference: string, context: MyContext, affiliationId: string): Promise<boolean> {
+    const sql = `
+      UPDATE ${VersionedGuidanceGroup.tableName} vgg
+      INNER JOIN guidanceGroups gg ON vgg.guidanceGroupId = gg.id
+      SET vgg.active = 0
+      WHERE gg.affiliationId = ?
+    `;
+    const result = await VersionedGuidanceGroup.query(context, sql, [affiliationId], reference);
+    return VersionedGuidanceGroup.statementRan(result);
+  }
 }

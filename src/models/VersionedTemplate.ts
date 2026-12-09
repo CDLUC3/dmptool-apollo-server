@@ -476,7 +476,7 @@ export class CustomizableTemplateSearchResult {
 
 // A Snapshot/Version of a Template
 export class VersionedTemplate extends MySqlModel {
-  public templateId: number;
+  public templateId: number | null;
   public version: string;
   public versionedById: number;
 
@@ -668,10 +668,11 @@ export class VersionedTemplate extends MySqlModel {
     return Array.isArray(results) && results.length > 0;
   }
 
-  // Deactivate all versionedTemplates for the given template
-  static async deactivateByTemplateId(reference: string, context: MyContext, templateId: number): Promise<void> {
+  // Deactivate all versionedTemplates for the given template. Returns whether the update ran
+  static async deactivateByTemplateId(reference: string, context: MyContext, templateId: number): Promise<boolean> {
     const sql = 'UPDATE versionedTemplates SET active = 0 WHERE templateId = ?';
-    await VersionedTemplate.query(context, sql, [templateId.toString()], reference);
+    const result = await VersionedTemplate.query(context, sql, [templateId.toString()], reference);
+    return VersionedTemplate.statementRan(result);
   }
 
   // Deactivate all versionedTemplates of the templates the affiliation owns. The owner is read

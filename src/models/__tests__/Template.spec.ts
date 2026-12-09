@@ -17,6 +17,7 @@ const { buildMockContextWithToken } = await import('../../__mocks__/context.js')
 const { logger } = await import('../../logger.js');
 const { Template, TemplateSearchResult, TemplateVisibility } = await import("../Template.js");
 const { TemplateCollaborator } = await import('../Collaborator.js');
+const { VersionedTemplate } = await import('../VersionedTemplate.js');
 const { defaultLanguageId } = await import('../Language.js');
 const { getRandomEnumValue } = await import('../../__tests__/helpers.js');
 const { generalConfig } = await import('../../config/generalConfig.js');
@@ -479,6 +480,7 @@ describe('Template', () => {
 
   describe('delete', () => {
     let template;
+    let deactivate;
 
     beforeEach(() => {
       template = new Template({
@@ -487,6 +489,8 @@ describe('Template', () => {
         ownerId: casual.url,
         name: casual.sentence,
       });
+      // Its published versions can be taken out of use, unless a test says otherwise
+      deactivate = jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(true);
     })
 
     it('returns null if the Template has no id', async () => {
@@ -513,6 +517,28 @@ describe('Template', () => {
       const result = await template.delete(context);
       expect(result).toBeInstanceOf(Template);
       expect(result.errors).toEqual({});
+    });
+
+    // The published versions are kept when the template is deleted, so they are taken out of
+    // use first. A template with no versions passes too: the update ran and touched nothing
+    it('takes the published versions out of use before deleting', async () => {
+      const deleteQuery = jest.spyOn(Template, 'delete').mockResolvedValue(true);
+      jest.spyOn(Template, 'findById').mockResolvedValue(template);
+
+      const result = await template.delete(context);
+
+      expect(result).toBe(template);
+      expect(deactivate).toHaveBeenCalledWith('Template.delete', context, template.id);
+      expect(deactivate.mock.invocationCallOrder[0]).toBeLessThan(deleteQuery.mock.invocationCallOrder[0]);
+    });
+
+    it('does not delete when the versions can\'t be taken out of use', async () => {
+      deactivate.mockResolvedValue(false);
+      const deleteQuery = jest.spyOn(Template, 'delete').mockResolvedValue(true);
+      jest.spyOn(Template, 'findById').mockResolvedValue(template);
+
+      expect(await template.delete(context)).toBe(null);
+      expect(deleteQuery).not.toHaveBeenCalled();
     });
   });
 

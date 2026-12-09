@@ -101,8 +101,8 @@ export const typeDefs = gql`
 
     "The VersionedTemplateCustomization this snapshot belongs to"
     versionedTemplateCustomizationId: Int!
-    "The CustomQuestion this is a snapshot of"
-    customQuestionId: Int!
+    "The CustomQuestion this is a snapshot of, or null when that custom question has since been deleted"
+    customQuestionId: Int
 
     "Whether this question is pinned inside a BASE or CUSTOM section"
     versionedSectionType: String!

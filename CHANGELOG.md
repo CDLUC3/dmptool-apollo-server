@@ -5,6 +5,8 @@
 ### Added
 - Added `findAllParticipating` to the `Affiliation` model to return the list of participating affiliations (those that are managed)
 - Added `participatingAffiliations` query to the `affiliation` schema and resolver, which returns the list of participating affiliations (those that are managed)
+- Added `rorStatus` and `successorUri` to `affiliations` to track withdrawn/inactive ROR orgs and what replaced them. Seed ROR affiliations are set to `active` [#593]
+- Added `plans.oldPlanId` to store a migrated plan's id from the old DMP Tool
 - Added `TEMPLATE_CUSTOMIZER` and `PLAN_AFFILIATION` to the `GuidanceSourceType` enum (GraphQL schema change), for guidance from the organization that customized the template a plan was created from and from the organization the plan was created for (`plans.affiliationId`), when that isn't the user's organization [#639]
 - Added `tags` to the `VersionedQuestion` type (GraphQL schema change), resolved from `versionedQuestionTags`, so the UI can show a published question's tag guidance, such as in the template customization preview, now that tags are set on questions rather than sections [#654]
 - Added the `publishedFunderTemplates(term, paginationOptions)` query for the public Funder Requirements page. It does not require a login, and returns the active, published, `PUBLIC` versioned Templates whose owner affiliation has `funder` set to `true`, plus the active, published default Template if it is also `PUBLIC`. (The old DMP Tool listed the default Template whatever its visibility, but this page does not require a login.) Each `FunderTemplateSearchResult` has only public fields and a `links(linkType)` field with the funder and sample plan links captured when the Template was published. Since these links are now public, the `VersionedTemplateLink` type no longer exposes the `createdById` and `modifiedById` user ids (they are still stored). Offset pagination can sort by `vt.name`, `a.displayName` or `vt.modified`; any other sort field or direction is ignored, because they are added to the SQL as-is [#653]
@@ -201,6 +203,9 @@
 
 ### Updated
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
+- Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now
+- Published versions are no longer deleted when the record they came from is deleted. The link back is set to `NULL` instead, except for published custom sections, which keep their `customSectionId` because plans use it. Templates copied from a deleted template are kept too. `questionId`, `customQuestionId` and `guidanceGroupId` are now nullable in the GraphQL schema
+- Deleting a template, guidance group, customization or affiliation now deactivates its published versions first. Customizations used by plans, and affiliations with templates used by plans, can't be deleted
 - Updated `publicPlansSearch`: added a `created,asc` sort; the default `featured` sort now puts the newest plans first among featured and non-featured plans; the subjects filter now uses `research_domain_id.keyword`, the field the subjects facet is built from; `ownerName` is now "Given Surname" (or `null`) instead of "Given, Surname"; and a plan that's in the search index but not in the database is now left out and logged, instead of failing the whole search [#565]
 - Updated `searchIndex` in `indexDMPService` to look up the names of facet funders and institutions that aren't on the current page of results [#565]
 - Replaced `queryWithPagination` function with `queryWithOptimizedPagination`
@@ -438,6 +443,12 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed `process.sh` ordering migrations differently depending on locale
+- Fixed seed question JSON using `0` instead of `false`
+- Fixed seed customizations pointing at editable sections/questions instead of published ones
+- Fixed plan guidance showing old versions of selected guidance groups
+- Fixed an affiliation's logo being deleted even when deleting the affiliation failed
+- Fixed custom questions in a template section sometimes showing the wrong section's guidance
 - Fixed plans showing other organizations' custom questions. `getPlanSectionsAndQuestions` loaded the custom questions of a template's base sections from every active customization, so a plan made from the template itself (or from another organization's customization) showed questions that organization had added. `VersionedCustomQuestion.findByVersionedSectionIdsAndType` now takes the plan's `versionedTemplateCustomizationId` and returns only that customization's custom questions (none for a plan without one), including after the customization is republished, as the section progress counts already did [#654]
 - Fixed a template question's own guidance (the template owner's section guidance, question guidance and sample) showing twice on the plan page (`planAuthoring`). `getRelevantGuidanceForVersionedQuestion` added the question guidance to the template owner's tab, and `getPlanSectionsAndQuestions` added the section and question guidance and the sample again to the customizing org's tab (or the user's org's tab when there's no customization). When those were the same org, its tab showed the question guidance twice; when they were different orgs, the template owner's guidance also showed in the customizing org's tab. It's now added once, to the template owner's tab, which still shows as before. The customizing org's tab keeps its own tag and customization guidance. Custom questions are unchanged. Removed the unused `versionedTemplate` parameter from `getRelevantGuidanceForVersionedQuestion` [#654]
 - Fixed tag guidance showing twice on the plan page when the plan has `planGuidance` rows for the user's org or the template owner. `getRelevantGuidanceForPlan` returned their guidance from both halves of its `UNION` (with different types, so the duplicates weren't removed) and merged the rows into one item. The selected-guidance half now leaves out the user's affiliation and the template owner [#654]
@@ -480,6 +491,7 @@
 - Fixed a bug in `getPlanSectionsAndQuestions` in `planService` where a template question's own sample text went missing from the Plan one-page design when the plan owner's org had also customized that question. The question's guidance and sample were being added to the `customization-<uri>` guidance source, because the lookup matched any `USER_AFFILIATION` source for the owner's org. The UI reads one sample per guidance source, so only the customization sample was shown. The lookup now matches the `affiliation-<uri>` source by id, so the template and customization samples come back on separate sources and both display. This also stops a second source with a duplicate `affiliation-<uri>` id being created when the plan owner's org is also the template owner
 
 ### Chore
+- Schema tidy-up: `url` is now required on template links, `createdById`/`modifiedById` on `researchOutputTypes` and `planGuidance` now reference `users`, and removed a duplicate index on `affiliationEmailDomains`
 - Updated `typescript` to `v6.0.3` and fixed high vulnerabilities in `js-yaml` and `nodemailer` [#257]
 - Updated `tsconfig.json` to have `strict: false` by default for now, since there were over 8,000 type errors after updating `typescript` to `v6.0.3`. We will gradually address the type errors by adding the paths to the new `tsconfig.strict.json` file [#257]
 

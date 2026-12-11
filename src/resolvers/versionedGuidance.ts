@@ -8,7 +8,7 @@ import { AuthenticationError, InternalServerError } from "../utils/graphQLErrors
 import { isAuthorized } from "../services/authService.js";
 import { prepareObjectForLogs } from "../logger.js";
 import { GraphQLError } from "graphql";
-import { normaliseDateTime } from "../utils/helpers.js";
+import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -50,6 +50,8 @@ export const resolvers: Resolvers = {
   VersionedGuidanceGroup: {
     // Chained resolver to fetch the GuidanceGroup this is a snapshot of
     guidanceGroup: async (parent: VersionedGuidanceGroup, _, context: MyContext): Promise<GuidanceGroup> => {
+      // A published group keeps no link once its editable group is deleted
+      if (isNullOrUndefined(parent.guidanceGroupId)) return null;
       return await GuidanceGroup.findById('Chained VersionedGuidanceGroup.guidanceGroup', context, parent.guidanceGroupId);
     },
     // Chained resolver to fetch the VersionedGuidance items in this group

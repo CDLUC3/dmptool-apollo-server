@@ -1130,5 +1130,80 @@ describe('VersionedTemplate', () => {
       expect(localQuery).toHaveBeenCalledTimes(1);
       expect(localQuery).toHaveBeenLastCalledWith(context, expectedSql, [templateId.toString()], 'Test');
     });
+
+    // query returns an empty list when the statement failed
+    it('says whether the update ran', async () => {
+      localQuery.mockResolvedValueOnce([{ affectedRows: 0 }]);
+      expect(await VersionedTemplate.deactivateByTemplateId('Test', context, templateId)).toBe(true);
+
+      localQuery.mockResolvedValueOnce([]);
+      expect(await VersionedTemplate.deactivateByTemplateId('Test', context, templateId)).toBe(false);
+
+      localQuery.mockResolvedValueOnce(undefined);
+      expect(await VersionedTemplate.deactivateByTemplateId('Test', context, templateId)).toBe(false);
+    });
+  });
+
+  describe('by owner', () => {
+    const originalQuery = VersionedTemplate.query;
+    const ownerUri = 'https://example.org/affiliations/1';
+
+    let localQuery;
+    let context;
+
+    beforeEach(async () => {
+      jest.resetAllMocks();
+
+      localQuery = jest.fn();
+      (VersionedTemplate.query as jest.Mock) = localQuery;
+
+      context = await buildMockContextWithToken(logger);
+    });
+
+    afterEach(() => {
+      jest.clearAllMocks();
+      VersionedTemplate.query = originalQuery;
+    });
+
+    // The versions of every template the affiliation owns, as when the affiliation is deleted
+    it('deactivateByOwner takes the versions of the owner\'s templates out of use', async () => {
+      localQuery.mockResolvedValueOnce([{ affectedRows: 3 }]);
+
+      const result = await VersionedTemplate.deactivateByOwner('Test', context, ownerUri);
+
+      const expectedSql = 'UPDATE versionedTemplates AS vt JOIN templates AS t ON vt.templateId = t.id ' +
+        'SET vt.active = 0 WHERE t.ownerId = ?';
+      expect(localQuery).toHaveBeenCalledTimes(1);
+      expect(localQuery).toHaveBeenLastCalledWith(context, expectedSql, [ownerUri], 'Test');
+      expect(result).toBe(true);
+    });
+
+    it('deactivateByOwner says whether the update ran', async () => {
+      // An owner with no templates: the update ran and touched nothing
+      localQuery.mockResolvedValueOnce([{ affectedRows: 0 }]);
+      expect(await VersionedTemplate.deactivateByOwner('Test', context, ownerUri)).toBe(true);
+
+      localQuery.mockResolvedValueOnce([]);
+      expect(await VersionedTemplate.deactivateByOwner('Test', context, ownerUri)).toBe(false);
+
+      localQuery.mockResolvedValueOnce(undefined);
+      expect(await VersionedTemplate.deactivateByOwner('Test', context, ownerUri)).toBe(false);
+    });
+
+    it('hasAssociatedPlansByOwner is true when a plan is on one of the owner\'s templates', async () => {
+      localQuery.mockResolvedValueOnce([{ id: 1 }]);
+
+      const result = await VersionedTemplate.hasAssociatedPlansByOwner('Test', context, ownerUri);
+
+      const expectedSql = 'SELECT p.id FROM plans AS p JOIN versionedTemplates AS vt ON p.versionedTemplateId = vt.id ' +
+        'JOIN templates AS t ON vt.templateId = t.id WHERE t.ownerId = ? LIMIT 1';
+      expect(localQuery).toHaveBeenLastCalledWith(context, expectedSql, [ownerUri], 'Test');
+      expect(result).toBe(true);
+    });
+
+    it('hasAssociatedPlansByOwner is false when no plan is', async () => {
+      localQuery.mockResolvedValueOnce([]);
+      expect(await VersionedTemplate.hasAssociatedPlansByOwner('Test', context, ownerUri)).toBe(false);
+    });
   });
 });

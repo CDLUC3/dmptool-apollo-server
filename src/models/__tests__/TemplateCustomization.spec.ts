@@ -649,6 +649,8 @@ describe('TemplateCustomization', () => {
       const mockOriginal = new TemplateCustomization(customization);
       jest.spyOn(TemplateCustomization, 'findById').mockResolvedValue(mockOriginal);
       const deleteSpy = jest.spyOn(TemplateCustomization, 'delete').mockResolvedValue(false);
+      jest.spyOn(VersionedTemplateCustomization, 'hasAssociatedPlans').mockResolvedValue(false);
+      jest.spyOn(VersionedTemplateCustomization, 'deactivateAll').mockResolvedValue(true);
 
       await customization.delete(mockContext);
 
@@ -674,12 +676,65 @@ describe('TemplateCustomization', () => {
 
       const mockOriginal = new TemplateCustomization(customization);
       const findBySpy = jest.spyOn(TemplateCustomization, 'findById').mockResolvedValue(mockOriginal);
-      jest.spyOn(TemplateCustomization, 'delete').mockResolvedValue(true);
+      const deleteSpy = jest.spyOn(TemplateCustomization, 'delete').mockResolvedValue(true);
+      jest.spyOn(VersionedTemplateCustomization, 'hasAssociatedPlans').mockResolvedValue(false);
+      const deactivateSpy = jest.spyOn(VersionedTemplateCustomization, 'deactivateAll').mockResolvedValue(true);
 
       const result = await customization.delete(mockContext);
 
       expect(findBySpy).toHaveBeenCalledWith('TemplateCustomization.delete', mockContext, 1);
+      // Its published versions are kept, so they are taken out of use before it goes
+      expect(deactivateSpy).toHaveBeenCalledWith('TemplateCustomization.delete', mockContext, 1);
+      expect(deactivateSpy.mock.invocationCallOrder[0]).toBeLessThan(deleteSpy.mock.invocationCallOrder[0]);
       expect(result).toBe(mockOriginal);
+    });
+
+    it('should not delete when its versions can\'t be taken out of use', async () => {
+      const customization = new TemplateCustomization({
+        id: 1,
+        affiliationId: 'affil-123',
+        templateId: 1,
+        currentVersionedTemplateId: 10,
+        status: 'PUBLISHED',
+        migrationStatus: 'OK',
+        errors: {}
+      });
+
+      jest.spyOn(TemplateCustomization, 'findById').mockResolvedValue(new TemplateCustomization(customization));
+      jest.spyOn(VersionedTemplateCustomization, 'hasAssociatedPlans').mockResolvedValue(false);
+      jest.spyOn(VersionedTemplateCustomization, 'deactivateAll').mockResolvedValue(false);
+      const deleteSpy = jest.spyOn(TemplateCustomization, 'delete').mockResolvedValue(true);
+
+      const result = await customization.delete(mockContext);
+
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(result.errors.general).toBe('Failed to remove customization');
+    });
+
+    // Plans written on a published version keep that version, so the customization stays too
+    it('should refuse to delete a customization that plans are written on', async () => {
+      const customization = new TemplateCustomization({
+        id: 1,
+        affiliationId: 'affil-123',
+        templateId: 1,
+        currentVersionedTemplateId: 10,
+        status: 'PUBLISHED',
+        migrationStatus: 'OK',
+        errors: {}
+      });
+
+      jest.spyOn(TemplateCustomization, 'findById').mockResolvedValue(new TemplateCustomization(customization));
+      const plansSpy = jest.spyOn(VersionedTemplateCustomization, 'hasAssociatedPlans').mockResolvedValue(true);
+      const deleteSpy = jest.spyOn(TemplateCustomization, 'delete').mockResolvedValue(true);
+      const deactivateSpy = jest.spyOn(VersionedTemplateCustomization, 'deactivateAll').mockResolvedValue(true);
+
+      const result = await customization.delete(mockContext);
+
+      expect(plansSpy).toHaveBeenCalledWith('TemplateCustomization.delete', mockContext, 1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+      // The versions those plans use stay in use
+      expect(deactivateSpy).not.toHaveBeenCalled();
+      expect(result.errors.general).toBe('Customization is used by plans, unpublish it instead');
     });
   });
 

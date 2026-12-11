@@ -378,18 +378,30 @@ export const resolvers: Resolvers = {
           throw NotFoundError();
         }
 
-        // Remove the logo if applicable
-        if (affiliation.logoName) {
+        // The delete takes the published versions of its templates and guidance out of use
+        // first, so it runs in a transaction: if the delete fails, they stay as they were
+        let removed: Affiliation | null;
+        try {
+          removed = await context.dataSources.sqlDataSource.withTransaction(
+            context,
+            async () => await affiliation.delete(context)
+          );
+        } catch {
+          // withTransaction has logged the failure and rolled back
+          affiliation.addError('general', 'Unable to delete Affiliation');
+          return affiliation;
+        }
+
+        // Remove the logo once the affiliation is gone
+        if (removed && !removed.hasErrors() && affiliation.logoName) {
           const removedLogo: boolean = await deleteAffiliationLogoFile(context.logger, affiliation.logoName);
           if (!removedLogo) {
-            // If the removal of the logo failed, log it so we can clean up
-            // manually later but continue on with the rest of the update
+            // If the removal of the logo failed, log it so we can clean up manually later
             context.logger.fatal({ affiliationId: affiliation.uri }, 'Orphaned affiliation logo file!');
           }
         }
 
-        // If the affiliation is managed by the DMP Tool then we can delete it
-        return await affiliation.delete(context);
+        return removed;
       }),
 
     /**

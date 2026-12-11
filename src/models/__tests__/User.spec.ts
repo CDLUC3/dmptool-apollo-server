@@ -14,12 +14,12 @@ jest.unstable_mockModule('../../context.js', () => ({
 import type { UserRole as UserRoleType } from '../User.js';
 
 type SearchQueryWithPaginationFn = (
-  reference: string,
   context: unknown,
-  whereFilters: string[],
-  groupBy: unknown,
+  selectionSql: string,
   values: string[],
+  hydrateSql: string,
   opts: Record<string, unknown>,
+  reference: string,
 ) => Promise<{
   items: InstanceType<typeof User>[];
   totalCount: number;
@@ -353,7 +353,7 @@ describe('findByAffiliationId', () => {
       hasPreviousPage: false,
       pageInfo: {},
     };
-    mockQueryWithPagination = jest.spyOn(User, 'queryWithPagination').mockResolvedValue(mockPaginatedResults) as unknown as jest.Mock<() => Promise<{
+    mockQueryWithPagination = jest.spyOn(User, 'queryWithOptimizedPagination').mockResolvedValue(mockPaginatedResults) as unknown as jest.Mock<() => Promise<{
       items: InstanceType<typeof User>[];
       totalCount: number;
       hasNextPage: boolean;
@@ -379,13 +379,38 @@ describe('findByAffiliationId', () => {
     expect(result.items[1].givenName).toBe('Bob');
 
 
-    const [, , whereFilters, , values] = (User.queryWithPagination as jest.Mock).mock.calls[0] as [
-      unknown, string, string[], string, string[]
-    ];
+    const [, selectionSql, values] = (User.queryWithOptimizedPagination as jest.Mock).mock.calls[0];
+    const whereFilters = selectionSql;
 
     expect(whereFilters).toContain('u.affiliationId = ?');
-    expect(whereFilters.every((f: string) => !f.includes('u.role = ?'))).toBe(true);
+    expect(whereFilters).not.toContain('u.role = ?');
     expect(values).toContain('affil-1');
+  });
+
+  it('requires every word of a multi-word term to match one of the fields', async () => {
+    await User.findByAffiliationId('testRef', context, 'affil-1', 'Smith, Alice', { type: PaginationType.OFFSET });
+
+    const [, whereFilters, values] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[]];
+
+    const termFilter = whereFilters;
+    expect(termFilter.match(/LIKE \?/g)).toHaveLength(8);
+    expect(termFilter).toContain(') AND (');
+    expect(termFilter).not.toContain('a.searchName');
+    expect(values).toEqual([
+      'affil-1',
+      ...Array(4).fill('%smith%'),
+      ...Array(4).fill('%alice%'),
+    ]);
+  });
+
+  it.each(['', '   ', undefined])('adds no search term filter when the term is %p, so all affiliation users are returned', async (term) => {
+    await User.findByAffiliationId('testRef', context, 'affil-1', term, { type: PaginationType.OFFSET });
+
+    const [, whereFilters, values] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[]];
+
+    expect(whereFilters).toContain('u.affiliationId = ?');
+    expect(whereFilters).toContain('u.isArchived = 0');
+    expect(values).toEqual(['affil-1']);
   });
 
   it('filters by role when role is provided', async () => {
@@ -403,7 +428,8 @@ describe('findByAffiliationId', () => {
       UserRole.ADMIN,
     );
 
-    const [, , whereFilters, , values] = (mockQueryWithPagination as jest.Mock).mock.calls[0];
+    const [, selectionSql, values] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[]];
+    const whereFilters = selectionSql;
     expect(whereFilters).toContain('u.role = ?');
     expect(values).toContain(UserRole.ADMIN);
     expect(result.items.length).toBe(1);
@@ -415,10 +441,9 @@ describe('findByAffiliationId', () => {
       { type: PaginationType.OFFSET },
     );
 
-    const [, , whereFilters, ,] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [
-      unknown, string, string[], string, string[]
-    ];
-    expect(whereFilters.every((f: string) => !f.includes('u.role = ?'))).toBe(true);
+    const [, selectionSql] = (mockQueryWithPagination as jest.Mock).mock.calls[0];
+    const whereFilters = selectionSql;
+    expect(whereFilters).not.toContain('u.role = ?');
   });
 
   it('passes the search term through to the query values', async () => {
@@ -427,10 +452,8 @@ describe('findByAffiliationId', () => {
       { type: PaginationType.OFFSET },
     );
 
-    const [, , whereFilters, , values] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [
-      unknown, string, string[], string, string[]
-    ];
-    expect(whereFilters.some((f: string) => f.includes('LOWER(u.givenName) LIKE ?'))).toBe(true);
+    const [, whereFilters, values] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[]];
+    expect(whereFilters).toContain('LOWER(u.givenName) LIKE ?');
     expect(values.some((v: string) => v.includes('alice'))).toBe(true);
   });
 
@@ -440,9 +463,7 @@ describe('findByAffiliationId', () => {
       { type: PaginationType.OFFSET, sortField: 'u.surName', sortDir: 'ASC' },
     );
 
-    const [, , , , , opts] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [
-      unknown, string, string[], string, string[], Record<string, unknown>
-    ]
+    const [, , , , opts] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[], string, Record<string, unknown>]
     expect(opts.availableSortFields).toBeDefined();
     expect(opts.availableSortFields).toContain('u.surName');
     expect(opts.sortField).toBe('u.surName');
@@ -455,9 +476,7 @@ describe('findByAffiliationId', () => {
       { type: PaginationType.CURSOR },
     );
 
-    const [, , , , , opts] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [
-      unknown, string, string[], string, string[], Record<string, unknown>
-    ]
+    const [, , , , opts] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[], string, Record<string, unknown>]
     expect(opts.cursorField).toBeDefined();
     expect(opts.availableSortFields).toBeUndefined();
   });
@@ -468,9 +487,7 @@ describe('findByAffiliationId', () => {
       { type: PaginationType.OFFSET },
     );
 
-    const [, , , , , opts] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [
-      unknown, string, string[], string, string[], Record<string, unknown>
-    ]
+    const [, , , , opts] = (mockQueryWithPagination as jest.Mock).mock.calls[0] as [unknown, string, string[], string, Record<string, unknown>]
     expect(opts.sortField).toBe('u.created');
     expect(opts.sortDir).toBe('DESC');
   });
@@ -525,11 +542,41 @@ describe('findByEmail', () => {
 
   it('should call query with correct params and return the user', async () => {
     const email = casual.email;
-    emailQuery.mockResolvedValueOnce([{ userId: user.id }]);
+    emailQuery.mockResolvedValueOnce([{ userId: user.id, isPrimary: true, isConfirmed: false }]);
     localQuery.mockResolvedValueOnce(user);
     const result = await User.findByEmail('Testing', context, email);
     expect(emailQuery).toHaveBeenCalledTimes(1);
     expect(emailQuery).toHaveBeenLastCalledWith('Testing', context, email);
+    expect(localQuery).toHaveBeenCalledTimes(1);
+    expect(localQuery).toHaveBeenLastCalledWith('Testing', context, user.id);
+    expect(result).toEqual(user);
+  });
+
+  it('should return the user when the email is a confirmed alias', async () => {
+    const email = casual.email;
+    emailQuery.mockResolvedValueOnce([{ userId: user.id, isPrimary: false, isConfirmed: true }]);
+    localQuery.mockResolvedValueOnce(user);
+    const result = await User.findByEmail('Testing', context, email);
+    expect(localQuery).toHaveBeenLastCalledWith('Testing', context, user.id);
+    expect(result).toEqual(user);
+  });
+
+  it('should return null if the email is only an unconfirmed alias', async () => {
+    const email = casual.email;
+    emailQuery.mockResolvedValueOnce([{ userId: user.id, isPrimary: false, isConfirmed: false }]);
+    const result = await User.findByEmail('Testing', context, email);
+    expect(localQuery).not.toHaveBeenCalled();
+    expect(result).toEqual(null);
+  });
+
+  it('should skip unconfirmed aliases on other accounts and return the confirmed owner', async () => {
+    const email = casual.email;
+    emailQuery.mockResolvedValueOnce([
+      { userId: user.id + 100, isPrimary: false, isConfirmed: false },
+      { userId: user.id, isPrimary: false, isConfirmed: true },
+    ]);
+    localQuery.mockResolvedValueOnce(user);
+    const result = await User.findByEmail('Testing', context, email);
     expect(localQuery).toHaveBeenCalledTimes(1);
     expect(localQuery).toHaveBeenLastCalledWith('Testing', context, user.id);
     expect(result).toEqual(user);
@@ -588,6 +635,53 @@ describe('findById', () => {
     localQuery.mockResolvedValueOnce(null);
     const id = casual.integer(1, 9);
     const result = await User.findById('Testing', context, id);
+    expect(result).toEqual(null);
+  });
+});
+
+describe('findByServiceAccountId', () => {
+  const originalQuery = User.query;
+
+  let localQuery;
+  let context;
+  let user;
+
+  beforeEach(async () => {
+    jest.resetAllMocks();
+
+    localQuery = jest.fn();
+    (User.query as jest.Mock) = localQuery;
+
+    context = await buildMockContextWithToken(logger);
+
+    user = new User({
+      id: casual.integer(1, 9),
+      createdById: casual.integer(1, 999),
+      givenName: casual.first_name,
+      surName: casual.last_name,
+    })
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    User.query = originalQuery;
+  });
+
+  it('should call query with correct params and return the user', async () => {
+    localQuery.mockResolvedValueOnce([user]);
+    const clientId = casual.uuid;
+    const result = await User.findByServiceAccountId('Testing', context, clientId);
+    const expectedSql = 'SELECT u.* FROM users u JOIN oauthClients oa ON u.id = oa.userId  ' +
+      'WHERE oa.clientId = ? AND u.active = 1 AND u.locked = 0 AND u.isServiceAccount = 1 AND oa.active = 1';
+    expect(localQuery).toHaveBeenCalledTimes(1);
+    expect(localQuery).toHaveBeenLastCalledWith(context, expectedSql, [clientId], 'Testing');
+    expect(result).toEqual(user);
+  });
+
+  it('should return null if it finds no users', async () => {
+    localQuery.mockResolvedValueOnce(null);
+    const clientId = casual.uuid;
+    const result = await User.findByServiceAccountId('Testing', context, clientId);
     expect(result).toEqual(null);
   });
 });
@@ -667,7 +761,7 @@ describe('search', () => {
       pageInfo: {},
     };
 
-    mockQueryWithPagination = jest.spyOn(User, 'queryWithPagination').mockResolvedValue(mockPaginatedResults) as unknown as jest.Mock<SearchQueryWithPaginationFn>;
+    mockQueryWithPagination = jest.spyOn(User, 'queryWithOptimizedPagination').mockResolvedValue(mockPaginatedResults) as unknown as jest.Mock<SearchQueryWithPaginationFn>;
 
   });
 
@@ -675,11 +769,9 @@ describe('search', () => {
     jest.clearAllMocks();
   });
 
-  type SearchCallArgs = [
-    unknown, unknown, string[], unknown, string[], Record<string, unknown>
-  ];
+  type SearchCallArgs = [unknown, string, string[], string, Record<string, unknown>, string];
 
-  it('calls queryWithPagination and returns matching users', async () => {
+  it('calls queryWithOptimizedPagination and returns matching users', async () => {
     const result = await User.search('testRef', context, 'alice', { type: PaginationType.OFFSET });
 
     expect(mockQueryWithPagination).toHaveBeenCalledTimes(1);
@@ -687,27 +779,54 @@ describe('search', () => {
     expect(result.totalCount).toBe(2);
   });
 
-  it('passes the search term into whereFilters and values', async () => {
+  it('passes the search term into the selection query and values', async () => {
     await User.search('testRef', context, 'alice', { type: PaginationType.OFFSET });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const whereFilters = callArgs[2];
-    const values = callArgs[4];
+    const selectionSql = callArgs[1];
+    const values = callArgs[2];
 
-    expect(whereFilters.some((f: string) => f.includes('LOWER(u.givenName) LIKE ?'))).toBe(true);
-    expect(whereFilters.some((f: string) => f.includes('LOWER(a.searchName) LIKE ?'))).toBe(true);
+    expect(selectionSql).toContain('LOWER(u.givenName) LIKE ?');
+    expect(selectionSql).toContain('LOWER(a.searchName) LIKE ?');
     expect(values.every((v: string) => v === '%alice%')).toBe(true);
     expect(values.length).toBe(5);
+  });
+
+  it('requires every word of a multi-word term to match one of the fields', async () => {
+    await User.search('testRef', context, 'Alice Smith', { type: PaginationType.OFFSET });
+
+    const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
+    const selectionSql = callArgs[1];
+    const values = callArgs[2];
+
+    const termFilter = selectionSql.match(/WHERE ([\s\S]*?)\n\s*`?$/)?.[1];
+    expect(termFilter.match(/LIKE \?/g)).toHaveLength(10);
+    expect(termFilter).toContain(') AND (');
+    expect(values).toEqual([
+      ...Array(5).fill('%alice%'),
+      ...Array(5).fill('%smith%'),
+    ]);
+  });
+
+  it.each(['', '   ', undefined])('adds no search term filter when the term is %p, so all users are returned', async (term) => {
+    await User.search('testRef', context, term, { type: PaginationType.OFFSET });
+
+    const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
+    const selectionSql = callArgs[1];
+    const values = callArgs[2];
+
+    expect(selectionSql).toContain('WHERE u.isArchived = 0');
+    expect(values).toEqual([]);
   });
 
   it('adds role filter to whereFilters and values when role is provided', async () => {
     await User.search('testRef', context, '', { type: PaginationType.OFFSET }, UserRole.ADMIN);
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const whereFilters = callArgs[2];
-    const values = callArgs[4];
+    const selectionSql = callArgs[1];
+    const values = callArgs[2];
 
-    expect(whereFilters).toContain('u.role = ?');
+    expect(selectionSql).toContain('u.role = ?');
     expect(values).toContain(UserRole.ADMIN);
   });
 
@@ -715,20 +834,20 @@ describe('search', () => {
     await User.search('testRef', context, '', { type: PaginationType.OFFSET });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const whereFilters = callArgs[2];
+    const selectionSql = callArgs[1];
 
-    expect(whereFilters.every((f: string) => !f.includes('u.role = ?'))).toBe(true);
+    expect(selectionSql).not.toContain('u.role = ?');
   });
 
   it('includes both term and role filters when both are provided', async () => {
     await User.search('testRef', context, 'alice', { type: PaginationType.OFFSET }, UserRole.ADMIN);
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const whereFilters = callArgs[2];
-    const values = callArgs[4];
+    const selectionSql = callArgs[1];
+    const values = callArgs[2];
 
-    expect(whereFilters.some((f: string) => f.includes('LOWER(u.givenName) LIKE ?'))).toBe(true);
-    expect(whereFilters).toContain('u.role = ?');
+    expect(selectionSql).toContain('LOWER(u.givenName) LIKE ?');
+    expect(selectionSql).toContain('u.role = ?');
     expect(values).toContain('%alice%');
     expect(values).toContain(UserRole.ADMIN);
   });
@@ -737,7 +856,7 @@ describe('search', () => {
     await User.search('testRef', context, '', { type: PaginationType.OFFSET, sortField: 'u.surName', sortDir: 'ASC' });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const opts = callArgs[5];
+    const opts = callArgs[4];
 
     expect(opts.availableSortFields).toBeDefined();
     expect(opts.availableSortFields).toContain('u.surName');
@@ -751,7 +870,7 @@ describe('search', () => {
     await User.search('testRef', context, '', { type: PaginationType.CURSOR });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const opts = callArgs[5];
+    const opts = callArgs[4];
 
     expect(opts.cursorField).toBe('CONCAT(ue.email, u.id)');
     expect(opts.availableSortFields).toBeUndefined();
@@ -761,19 +880,17 @@ describe('search', () => {
     await User.search('testRef', context, '', { type: PaginationType.OFFSET });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const opts = callArgs[5];
+    const opts = callArgs[4];
 
     expect(opts.sortField).toBe('u.created');
     expect(opts.sortDir).toBe('DESC');
   });
 
-  it('sets countField to u.id', async () => {
+  it('hydrates only the selected page of user IDs', async () => {
     await User.search('testRef', context, '', { type: PaginationType.OFFSET });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const opts = callArgs[5];
-
-    expect(opts.countField).toBe('u.id');
+    expect(callArgs[3]).toContain('WHERE u.id IN (/* PAGE_IDS */)');
   });
 
   it('returns empty results when no users match', async () => {
@@ -795,8 +912,8 @@ describe('search', () => {
     await User.search('testRef', context, '', { type: PaginationType.OFFSET });
 
     const callArgs = mockQueryWithPagination.mock.calls[0] as SearchCallArgs;
-    const whereFilters = callArgs[2];
+    const selectionSql = callArgs[1];
 
-    expect(whereFilters.some((f: string) => f.includes('LOWER(u.givenName) LIKE ?'))).toBe(true);
+    expect(selectionSql).not.toContain('LIKE ?');
   });
 });

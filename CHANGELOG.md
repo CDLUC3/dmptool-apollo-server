@@ -3,6 +3,39 @@
 ## v1.1.0
 
 ### Added
+- Added `rorStatus` and `successorUri` to `affiliations` to track withdrawn/inactive ROR orgs and what replaced them. Seed ROR affiliations are set to `active` [#593]
+- Added `plans.oldPlanId` to store a migrated plan's id from the old DMP Tool
+- Added `TEMPLATE_CUSTOMIZER` and `PLAN_AFFILIATION` to the `GuidanceSourceType` enum (GraphQL schema change), for guidance from the organization that customized the template a plan was created from and from the organization the plan was created for (`plans.affiliationId`), when that isn't the user's organization [#639]
+- Added `tags` to the `VersionedQuestion` type (GraphQL schema change), resolved from `versionedQuestionTags`, so the UI can show a published question's tag guidance, such as in the template customization preview, now that tags are set on questions rather than sections [#654]
+- Added the `publishedFunderTemplates(term, paginationOptions)` query for the public Funder Requirements page. It does not require a login, and returns the active, published, `PUBLIC` versioned Templates whose owner affiliation has `funder` set to `true`, plus the active, published default Template if it is also `PUBLIC`. (The old DMP Tool listed the default Template whatever its visibility, but this page does not require a login.) Each `FunderTemplateSearchResult` has only public fields and a `links(linkType)` field with the funder and sample plan links captured when the Template was published. Since these links are now public, the `VersionedTemplateLink` type no longer exposes the `createdById` and `modifiedById` user ids (they are still stored). Offset pagination can sort by `vt.name`, `a.displayName` or `vt.modified`; any other sort field or direction is ignored, because they are added to the SQL as-is [#653]
+- Added the `publicPlansSearch` schema and resolver
+- Added a `handleOpenSearchError` helper to the openSearch data source
+- Added ability to pass OpenSearch aggregations to search queries
+- Added `research_domain_id` to the OpenSearch index for plans so we can filter by subjects
+- Added `supportedLanguageMap` to the `Language` model to facilitate fetching the readable name for a given language code
+- Added `findByURIs` to the `ResearchDomain` model
+- Added `templateLink` schema and resolvers: `addTemplateLink`, `updateTemplateLink` and `removeTemplateLink` mutations, a `links(linkType)` field and a `maxLinks(linkType)` field on `Template`, and a `links(linkType)` field on `VersionedTemplate`. These support the funder links and sample plan links in the Template Builder's "Links" sidebar. Links can only be added or edited when the Template's owner affiliation has `funder` set to `true` (they can always be removed) [#251]
+- Added `update` method to the `TemplateLink` model, and limited a Template to `MAX_TEMPLATE_FUNDER_LINKS` funder links and `MAX_TEMPLATE_SAMPLE_PLAN_LINKS` sample plan links (both default to 5) [#251]
+- Added `generateTemplateLinkVersions` and `cloneTemplateLinks` to `templateService`. Links are now copied into `versionedTemplateLinks` when a Template is versioned, and copied when a Template is created from an existing Template or VersionedTemplate [#251]
+- Added `syncOpenSearchDmps` script to synchronize DMPs with OpenSearch from the CLI. 
+- Added new `syncJobStatus` table to track the status of data sync jobs, including cursor position and error information.
+- Added `DataSyncJob` model to manage data synchronization tasks.
+- Added new `findBy?` methods to several models to support fetching records with arrays of ids
+- Added `npm run sync:opensearch-dmps` to synchronize DMPs with OpenSearch from the CLI.
+- Added try catch block to `indexDMPService.searchIndex` because the root error was getting lost. It now logs it appropriately 
+- Added local data migration to set `createdById` and `modifiedById` on the existing E2E test accounts (`testadmin@example.com`, `testresearcher@example.com`), since records copied from a user fail validation when they're `NULL` [#561]
+- Added local data migration to add an E2E funder organization ("DMP Tool API Testing Funder") and its `ADMIN` account (`testfunderadmin@example.com`), used by the E2E template customization tests [#561]
+- Added data migration to add a `plans.affiliationId` column to the DB.
+- Added local data migration to seed the new `plans.affiliationId` to the `affiliationId` of the user who created the plan
+- Added new `affiliationId` property to the `Plan` model. This will retain the original affiliation that the plan was created for and helps us determine which plans an admin has access to.
+- Added new `planSearch` query (schema and resolver) that accepts the following search, filter, pagination and sort options.
+- Added an override for `minimatch`
+- Added `templateNameAvailable` query to the `template` schema and resolver, so the UI can check whether a template name is already taken by the user's affiliation before creating it [#561]
+- Added migration to make e2e test accounts Oauth service accounts
+- Added migration to rename `pkce` and `extraClientMetadata` columns on `oauthClients` table
+- Added `findByServiceAccount` to `User` model to find a user by their `isServiceAccount` flag
+- Added data migration to seed API test service account
+- Added data migrations to add `isServiceAccount` flag to `users` and `userId` to `oauthClients`
 - Added `AGENTS.md` and `CLAUDE.md` files
 - Added data migration for the `oauthClientPermissions` table to store the permissions/grants associated with an Oauth client.
 - Added `.npmrc` and `.prettierrc` files
@@ -167,6 +200,23 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
+- Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now
+- Published versions are no longer deleted when the record they came from is deleted. The link back is set to `NULL` instead, except for published custom sections, which keep their `customSectionId` because plans use it. Templates copied from a deleted template are kept too. `questionId`, `customQuestionId` and `guidanceGroupId` are now nullable in the GraphQL schema
+- Deleting a template, guidance group, customization or affiliation now deactivates its published versions first. Customizations used by plans, and affiliations with templates used by plans, can't be deleted
+- Updated `publicPlansSearch`: added a `created,asc` sort; the default `featured` sort now puts the newest plans first among featured and non-featured plans; the subjects filter now uses `research_domain_id.keyword`, the field the subjects facet is built from; `ownerName` is now "Given Surname" (or `null`) instead of "Given, Surname"; and a plan that's in the search index but not in the database is now left out and logged, instead of failing the whole search [#565]
+- Updated `searchIndex` in `indexDMPService` to look up the names of facet funders and institutions that aren't on the current page of results [#565]
+- Replaced `queryWithPagination` function with `queryWithOptimizedPagination`
+- Updated all functions that call the new `queryWithOptimizedPagination` function so that they have lighter weight queries that run as a first-pass to do the filter, search, sort and pagination. And then a second-pass query to hydrate ONLY the records that will be returned on the current page. 
+- Renamed `PropertyDefinition` to `PlanIndexPropertyDefinition` since we're going to need ones for affiliations, etc. in the future
+- Fixed bug in `guidanceService` that was allowing `getRelevantGuidanceForPlan` to run an SQL query when there are no tags
+- Fixed an issue in the new plan `search` resolver that was not capitalizing the `visibility` term in the OpenSearch query, which was causing public plans to not be returned in search results
+- Fixed some missing nil checks in the indexDMPService
+- Commented out validation check for `affiliationId` in the `Plan` model, since we have existing plans that are missing this value. Once the data migration is complete we can add it back
+- Updated the `plan.create` function to set the `affiliationId`
+- Updated the `indexDMPsService` to include additional metadata about the plan's research outputs, contacts, etc.
+- Updated `authService` by adding a `resolveServiceClient` function that is called by the `authenticatedResolver` to check for a valid service account token and to set the `user` in the context to the service account user
+- Updated `validateClaims` in the `auth` middleware to support validation of service account tokens
 - Updated the `sendContactUsEmail` and `sendEmail` functions in `emailService.ts` so that Contact Us emails will not include the env prefix or "Contact Us form submissions" [#346]
 - Updated `findConditionalLogicForPlan` to return each question's display logic grouped by condition group, and to map each group's trigger question to its `versionedQuestionId` within the plan's versioned template [#366]
 - Updated error messages related to mutations that conflict with existing display logic [#1472]
@@ -357,6 +407,8 @@
 - Updates to appease newer version of eslint
 
 ### Removed
+- Removed `USER_AFFILIATION` from the `GuidanceSourceType` enum (GraphQL schema change). Guidance sources are now typed by the organization's role on the plan, whoever is viewing it, so nothing returned it except `getAllAvailableGuidanceForVersionedTemplate`, which now returns the user's own organization as `OTHER_AFFILIATION` like any other. Also updated the `BEST_PRACTICE` description, since best practice can come from any guidance group marked as best practice [#639]
+- Removed the placeholder email confirmation message (`sendEmailConfirmationNotification`) and the unused `UserEmail.confirmEmail`. Email confirmation is now handled by `dmptool-auth` (`/email-confirmation/token` and `/email-confirmation/confirm`) [#106]
 - Added `displayLogicAction` and `displayLogicMatchType` to `updateQuestion` resolver so that it doesn't fall back to default settings whenever a question is edited [#586]
 - Removed `conditionalLogic` and its `VersionedQuestionConditionalLogic` type from `PlanQuestion`, since the plan's display logic is now applied on the server through `isHidden` [#366]
 - Removed `VersionedQuestionCustomization.findActiveByTemplateAffiliationAndQuestion` and `VersionedSectionCustomization.findActiveByTemplateAffiliationAndSection`, which have been replaced by the existing `findByVersionedCustomizationAndVersionedQuestion` and `findByVersionedCustomizationAndVersionedSection` [#388]
@@ -389,6 +441,25 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed `process.sh` ordering migrations differently depending on locale
+- Fixed seed question JSON using `0` instead of `false`
+- Fixed seed customizations pointing at editable sections/questions instead of published ones
+- Fixed plan guidance showing old versions of selected guidance groups
+- Fixed an affiliation's logo being deleted even when deleting the affiliation failed
+- Fixed custom questions in a template section sometimes showing the wrong section's guidance
+- Fixed plans showing other organizations' custom questions. `getPlanSectionsAndQuestions` loaded the custom questions of a template's base sections from every active customization, so a plan made from the template itself (or from another organization's customization) showed questions that organization had added. `VersionedCustomQuestion.findByVersionedSectionIdsAndType` now takes the plan's `versionedTemplateCustomizationId` and returns only that customization's custom questions (none for a plan without one), including after the customization is republished, as the section progress counts already did [#654]
+- Fixed a template question's own guidance (the template owner's section guidance, question guidance and sample) showing twice on the plan page (`planAuthoring`). `getRelevantGuidanceForVersionedQuestion` added the question guidance to the template owner's tab, and `getPlanSectionsAndQuestions` added the section and question guidance and the sample again to the customizing org's tab (or the user's org's tab when there's no customization). When those were the same org, its tab showed the question guidance twice; when they were different orgs, the template owner's guidance also showed in the customizing org's tab. It's now added once, to the template owner's tab, which still shows as before. The customizing org's tab keeps its own tag and customization guidance. Custom questions are unchanged. Removed the unused `versionedTemplate` parameter from `getRelevantGuidanceForVersionedQuestion` [#654]
+- Fixed tag guidance showing twice on the plan page when the plan has `planGuidance` rows for the user's org or the template owner. `getRelevantGuidanceForPlan` returned their guidance from both halves of its `UNION` (with different types, so the duplicates weren't removed) and merged the rows into one item. The selected-guidance half now leaves out the user's affiliation and the template owner [#654]
+- Fixed custom questions added to one of a template's sections not showing the template owner's guidance on the plan page. They showed only the customizing org's tab. `getPlanSectionsAndQuestions` now also adds the template owner's tab with that section's guidance, after the customizing org's tab (one tab, customization first, when the template owner customized its own template). Custom questions in custom sections are unchanged [#654]
+- Fixed the customizing organization's guidance missing for plan collaborators from other organizations. `getGuidanceSourcesForPlan`, `getRelevantGuidanceForPlan` and `getPlanSectionsAndQuestions` now take the customizing organization from the plan's `versionedTemplateCustomizationId` rather than the user's affiliation, so its tag guidance and customization guidance (section and question customizations, custom sections and custom questions) are always shown under its own tab, typed `TEMPLATE_CUSTOMIZER`. Previously a collaborator didn't see the customizing organization's tag guidance, and its customization guidance was missing or shown under the collaborator's own organization. A base section's customization guidance is now also shown when the section has no tags. The tag guidance of the organization the plan was created for (`plans.affiliationId`) is also always shown, typed `PLAN_AFFILIATION` when it isn't the template owner or the customizing organization, so that everyone who can see a plan gets the same guidance as its creator, as in the old DMP Tool. As in the old DMP Tool, the user's own organization's guidance is no longer added automatically: `getRelevantGuidanceForPlan` no longer always returns it, and `getGuidanceSourcesForPlan` no longer has a separate user's affiliation step. It's shown only when it's the template owner, the customizing organization or the plan's organization, or when the user selected it (`USER_SELECTED`), so a collaborator from another organization doesn't see their own organization's guidance on a plan they were invited to unless they add it. The template owner's, customizing organization's and plan's organization's sources are now always typed by their role on the plan (`TEMPLATE_OWNER`, `TEMPLATE_CUSTOMIZER`, `PLAN_AFFILIATION`), whoever is viewing, so every viewer gets the same tabs, which the UI puts in the same order. On the plan page, a custom question in one of the template's sections now also gets tag guidance, like the template's questions and as on the question page: `getPlanSectionsAndQuestions` gives it the tags of the template questions in its section (or the section's own tags), so best practice, the template owner, the customizing organization, the plan's organization and the organizations the user selected show on it too. Before, an organization the user selected showed on the template's questions but not on the custom question. The customizing organization's tab still comes first. Custom questions in custom sections still get no tag guidance, since their tags can't be set yet. Added `findCustomQuestionTagIds` and `filterGuidanceByTags` to `guidanceService`. `getRelevantGuidanceForPlan` now takes these organizations as an options object (`{ customizerUri, planAffiliationUri }`) [#639]
+- Fixed the plan's guidance organization search (`managedAffiliationsWithGuidance`) only matching guidance against a template's legacy section tags. Tags are set on questions now, so for a template tagged only on its questions the search offered just the template owner. `getAffiliationsWithGuidanceForTemplate` now uses the template's question tags (new `getQuestionTagIds`), falling back to its section tags [#639]
+- Fixed the `PRIMARY` collaborator join in the `publicPlansSearch` hydration query, which used the wrong alias case (`prjc`) and fails on case-sensitive MySQL [#565]
+- Fixed `User.findByEmail` so it only matches a primary or confirmed email. Collaboration invitations sent to an address that someone has added but not confirmed are no longer attached to that account [#106]
+- Fixed `TemplateLink` and `VersionedTemplateLink` URL validation, which was inverted (valid URLs were rejected and invalid ones accepted) [#251]
+- Fixed `VersionedTemplateLink` model to use the `versionedTemplateId` column instead of the non-existent `templateId` column [#251]
+- Fixed the `users` query not finding a user when the search term combines their given name and surname (e.g. "Jane Smith", "Smith, Jane"). `User.search` and `User.findByAffiliationId` now split the term into words and require every word to match one of the fields, using the new `buildSearchTermFilter` helper. An empty term now adds no search filter, so all qualifying users are returned [#389]
+- Fixed `getPlanSectionsAndQuestions` crashing with "Cannot read properties of undefined (reading 'introduction')" for plans whose customization has a custom section. It looked up custom sections by `versionedCustomSections.id` using `customSectionId` values; it now loads the custom sections of the plan's `versionedTemplateCustomizationId` and matches them on `customSectionId`. This also restores the custom section's guidance on its custom questions [#561]
+- Fixed `plan.sections.questions` (`getPlanSectionsAndQuestions`) so each `PlanQuestion` returns `useSampleTextAsDefault`, which was always null, and its `answer` includes saved blank answers. `hasAnswer`, progress and display logic still only count filled answers. The UI needs the flag to prefill sample text, and needs blank answers so it doesn't prefill over them and can update them instead of failing with "Answer already exists" [#581]
 - I was not able to start the app locally because the latest version of `localstack` image no longer uses `curl`. So I switched `docker-compose.yaml` and `localstack-setup/init.aws.sh` to use `python3` in place of `curl` which should be backwards compatible. Also, addressed `zod` and `body-parser` vulnerabilities.
 - Fixed issues with `projectImport`: 1. Incorrect permission check due to missing `await`; 2. Made sure to merge existing data with the updates in the input, so we don't set values for missing fields to NULL; 3. Added checks that `funding` or `members` data was provided in the input before trying to iterate over them, which was causing an error; 4. Made sure to include `projectId` in `ProjectFunding.create` and `ProjectMember.create`, because the data wasn't being saved in certain instances [#576]
 - Fixed bug where `ownerAffiliation` was being set in `getPlanSectionsAndQuestions` using `versionedCustomization` even though it could be `null` [#863]
@@ -418,6 +489,7 @@
 - Fixed a bug in `getPlanSectionsAndQuestions` in `planService` where a template question's own sample text went missing from the Plan one-page design when the plan owner's org had also customized that question. The question's guidance and sample were being added to the `customization-<uri>` guidance source, because the lookup matched any `USER_AFFILIATION` source for the owner's org. The UI reads one sample per guidance source, so only the customization sample was shown. The lookup now matches the `affiliation-<uri>` source by id, so the template and customization samples come back on separate sources and both display. This also stops a second source with a duplicate `affiliation-<uri>` id being created when the plan owner's org is also the template owner
 
 ### Chore
+- Schema tidy-up: `url` is now required on template links, `createdById`/`modifiedById` on `researchOutputTypes` and `planGuidance` now reference `users`, and removed a duplicate index on `affiliationEmailDomains`
 - Updated `typescript` to `v6.0.3` and fixed high vulnerabilities in `js-yaml` and `nodemailer` [#257]
 - Updated `tsconfig.json` to have `strict: false` by default for now, since there were over 8,000 type errors after updating `typescript` to `v6.0.3`. We will gradually address the type errors by adding the paths to the new `tsconfig.strict.json` file [#257]
 

@@ -73,10 +73,15 @@ import type { MyContext } from "../../context.js";
 const { typeDefs } = await import("../../schema.js");
 const { resolvers } = await import("../../resolver.js");
 const { logger } = await import("../../logger.js");
-const { buildContext, mockToken } = await import("../../__mocks__/context.js");
+const { buildContext, mockToken, passThroughTransaction } = await import("../../__mocks__/context.js");
 const { Template } = await import("../../models/Template.js");
 const { VersionedTemplate } = await import("../../models/VersionedTemplate.js");
 const { UserRole } = await import("../../models/User.js");
+const { Section } = await import("../../models/Section.js");
+const { VersionedSection } = await import("../../models/VersionedSection.js");
+const { TemplateLink, TemplateLinkType } = await import("../../models/TemplateLink.js");
+const { VersionedTemplateLink } = await import("../../models/VersionedTemplateLink.js");
+const { AdminNotification } = await import("../../models/AdminNotifications.js");
 
 
 let testServer: ApolloServer;
@@ -119,8 +124,11 @@ afterEach(() => {
 
 describe('archiveTemplate mutation', () => {
   let template: InstanceType<typeof Template>;
+  let withTransaction: jest.Mock;
 
   beforeEach(() => {
+    withTransaction = passThroughTransaction();
+
     query = `
       mutation ArchiveTemplate($templateId: Int!) {
         archiveTemplate(templateId: $templateId) {
@@ -157,7 +165,7 @@ describe('archiveTemplate mutation', () => {
     jest.spyOn(VersionedTemplate, 'hasAssociatedPlans').mockResolvedValue(true);
 
     // Mock deactivateByTemplateId
-    jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(undefined);
+    jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(true);
 
     // Mock the update to return the unpublished template
     const updatedTemplate = new Template({
@@ -189,8 +197,7 @@ describe('archiveTemplate mutation', () => {
     // Mock hasAssociatedPlans to return false
     jest.spyOn(VersionedTemplate, 'hasAssociatedPlans').mockResolvedValue(false);
 
-    // Mock deactivateByTemplateId (should not be called)
-    const deactivateSpy = jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(undefined);
+    const deactivateSpy = jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(true);
 
     // Mock the delete to return the deleted template
     jest.spyOn(Template.prototype, 'delete').mockResolvedValue(template);
@@ -205,7 +212,13 @@ describe('archiveTemplate mutation', () => {
 
     // Verify that delete was called instead of update
     expect(Template.prototype.delete).toHaveBeenCalledTimes(1);
+    // The model takes its published versions out of use; the resolver gives it a transaction,
+    // which is kept
     expect(deactivateSpy).not.toHaveBeenCalled();
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(withTransaction.mock.invocationCallOrder[0])
+      .toBeLessThan((Template.prototype.delete as jest.Mock).mock.invocationCallOrder[0]);
+    await expect(withTransaction.mock.results[0].value).resolves.toBeUndefined();
   });
 
   it('returns an error if the template update fails', async () => {
@@ -253,7 +266,24 @@ describe('archiveTemplate mutation', () => {
     expect(result.body.kind).toEqual('single');
     expect(result.body.singleResult.errors).toBeUndefined();
     expect(result.body.singleResult.data.archiveTemplate).toBeTruthy();
-    expect(result.body.singleResult.data.archiveTemplate.errors.general).toBeTruthy();
+    expect(result.body.singleResult.data.archiveTemplate.errors.general).toEqual('Unable to delete Template');
+    // The transaction fails, so the versions made inactive for the delete go back to how they were
+    await expect(withTransaction.mock.results[0].value).rejects.toThrow('Template was not deleted');
+  });
+
+  // The database refuses to delete a template that still has links, and the model throws
+  it('returns an error, and undoes its work, if the template delete throws', async () => {
+    jest.spyOn(Template, 'findById').mockResolvedValue(template);
+    jest.spyOn(VersionedTemplate, 'hasAssociatedPlans').mockResolvedValue(false);
+    jest.spyOn(Template.prototype, 'delete').mockRejectedValue(new TypeError('boom'));
+
+    const variables = { templateId };
+    const result = await executeQuery(query, variables, adminToken);
+
+    expect(result.body.kind).toEqual('single');
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(result.body.singleResult.data.archiveTemplate.errors.general).toEqual('Unable to delete Template');
+    await expect(withTransaction.mock.results[0].value).rejects.toThrow('boom');
   });
 
   it('returns an error when user is not an admin', async () => {
@@ -279,5 +309,151 @@ describe('archiveTemplate mutation', () => {
     expect(result.body.kind).toEqual('single');
     expect(result.body.singleResult.errors).toBeTruthy();
     // The error could be "Not found" or "Something went wrong" depending on how hasPermissionOnTemplate handles null
+  });
+});
+
+describe('templateNameAvailable query', () => {
+  beforeEach(() => {
+    query = `
+      query TemplateNameAvailable($name: String!) {
+        templateNameAvailable(name: $name)
+      }
+    `;
+  });
+
+  it('returns true when no template with that name exists for the affiliation', async () => {
+    const findSpy = jest.spyOn(Template, 'findByNameAndOwnerId').mockResolvedValue(null);
+
+    const result = await executeQuery(query, { name: 'Brand New Template' }, adminToken);
+
+    expect(result.body.kind).toEqual('single');
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(result.body.singleResult.data.templateNameAvailable).toBe(true);
+    expect(findSpy).toHaveBeenCalledWith(
+      'templateNameAvailable resolver',
+      expect.anything(),
+      'Brand New Template',
+    );
+  });
+
+  it('returns false when a template with that name already exists for the affiliation', async () => {
+    const existing = new Template({ id: templateId, name: 'Existing Template', ownerId: affiliationId });
+    jest.spyOn(Template, 'findByNameAndOwnerId').mockResolvedValue(existing);
+
+    const result = await executeQuery(query, { name: 'existing template' }, adminToken);
+
+    expect(result.body.kind).toEqual('single');
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(result.body.singleResult.data.templateNameAvailable).toBe(false);
+  });
+
+  it('returns false without querying when the name is blank', async () => {
+    const findSpy = jest.spyOn(Template, 'findByNameAndOwnerId');
+
+    const result = await executeQuery(query, { name: '   ' }, adminToken);
+
+    expect(result.body.kind).toEqual('single');
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(result.body.singleResult.data.templateNameAvailable).toBe(false);
+    expect(findSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('addTemplate mutation (copying links)', () => {
+  let newTemplateId: number;
+  let mockLinkCreate: ReturnType<typeof jest.fn>;
+
+  beforeEach(() => {
+    query = `
+      mutation AddTemplate($name: String!, $copyFromTemplateId: Int, $copyFromVersionedTemplateId: Int) {
+        addTemplate(
+          name: $name,
+          copyFromTemplateId: $copyFromTemplateId,
+          copyFromVersionedTemplateId: $copyFromVersionedTemplateId
+        ) {
+          id
+          errors { general }
+        }
+      }
+    `;
+
+    newTemplateId = templateId + 1000;
+    jest.spyOn(Template.prototype, 'create')
+      .mockResolvedValue(new Template({ id: newTemplateId, name: 'Copy', ownerId: affiliationId }));
+    jest.spyOn(AdminNotification, 'addNotificationForAffiliation').mockResolvedValue(undefined);
+    jest.spyOn(Section, 'findByTemplateId').mockResolvedValue([]);
+    jest.spyOn(VersionedSection, 'findByTemplateId').mockResolvedValue([]);
+
+    mockLinkCreate = jest.fn<(...args: any[]) => Promise<any>>()
+      .mockImplementation(async function (this: any) { return this; });
+    jest.spyOn(TemplateLink.prototype, 'create').mockImplementation(mockLinkCreate as any);
+  });
+
+  it('copies the links from a Template owned by the admin', async () => {
+    jest.spyOn(Template, 'findById')
+      .mockResolvedValue(new Template({ id: templateId, name: 'Original', ownerId: affiliationId }));
+    const findLinksSpy = jest.spyOn(TemplateLink, 'findByTemplateId').mockResolvedValue([
+      new TemplateLink({ id: 1, templateId, linkType: TemplateLinkType.FUNDER, url: 'https://funder.org/a' }),
+    ]);
+
+    const result = await executeQuery(query, { name: 'Copy', copyFromTemplateId: templateId }, adminToken);
+
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(result.body.singleResult.data.addTemplate.errors.general).toBeNull();
+    expect(findLinksSpy).toHaveBeenCalledWith('addTemplate resolver', expect.anything(), templateId);
+    expect(mockLinkCreate).toHaveBeenCalledTimes(1);
+    const copy = (mockLinkCreate.mock.contexts as any[])[0];
+    expect(copy.templateId).toEqual(newTemplateId);
+    expect(copy.url).toEqual('https://funder.org/a');
+  });
+
+  it('copies the links from a published VersionedTemplate', async () => {
+    const versionedTemplateId = casual.integer(1, 999);
+    jest.spyOn(VersionedTemplate, 'findById')
+      .mockResolvedValue(new VersionedTemplate({ id: versionedTemplateId, templateId, name: 'Published' }));
+    const findLinksSpy = jest.spyOn(VersionedTemplateLink, 'findByVersionedTemplateId').mockResolvedValue([
+      new VersionedTemplateLink({
+        id: 2,
+        versionedTemplateId,
+        linkType: TemplateLinkType.SAMPLE_PLAN,
+        url: 'https://funder.org/sample.pdf',
+      }),
+    ]);
+
+    const result = await executeQuery(
+      query,
+      { name: 'Copy', copyFromVersionedTemplateId: versionedTemplateId },
+      adminToken
+    );
+
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(findLinksSpy).toHaveBeenCalledWith('addTemplate resolver', expect.anything(), versionedTemplateId);
+    const copy = (mockLinkCreate.mock.contexts as any[])[0];
+    expect(copy.templateId).toEqual(newTemplateId);
+    expect(copy.linkType).toEqual(TemplateLinkType.SAMPLE_PLAN);
+  });
+
+  it('returns an error when a link could not be copied', async () => {
+    jest.spyOn(Template, 'findById')
+      .mockResolvedValue(new Template({ id: templateId, name: 'Original', ownerId: affiliationId }));
+    jest.spyOn(TemplateLink, 'findByTemplateId').mockResolvedValue([
+      new TemplateLink({ id: 1, templateId, linkType: TemplateLinkType.FUNDER, url: 'https://funder.org/a' }),
+    ]);
+    mockLinkCreate.mockResolvedValue(null);
+
+    const result = await executeQuery(query, { name: 'Copy', copyFromTemplateId: templateId }, adminToken);
+
+    expect(result.body.singleResult.data.addTemplate.id).toEqual(newTemplateId);
+    expect(result.body.singleResult.data.addTemplate.errors.general)
+      .toEqual('Created Template but unable to copy all links');
+  });
+
+  it('does not look up links when creating a Template from scratch', async () => {
+    const findLinksSpy = jest.spyOn(TemplateLink, 'findByTemplateId');
+
+    const result = await executeQuery(query, { name: 'Brand new' }, adminToken);
+
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(findLinksSpy).not.toHaveBeenCalled();
   });
 });

@@ -36,12 +36,15 @@ jest.unstable_mockModule('../../services/guidanceService.js', () => ({
   getSectionTags: jest.fn(),
   getQuestionTags: jest.fn(),
   getSectionTagIds: jest.fn(),
+  getQuestionTagIds: jest.fn(),
   getSectionTagsMap: jest.fn(),
   getQuestionTagsMap: jest.fn(),
   getQuestionTagsForSection: jest.fn(),
   getRelevantGuidanceForPlan: jest.fn(),
   getAllAvailableGuidanceForVersionedTemplate: jest.fn(),
   getRelevantGuidanceForVersionedQuestion: jest.fn(),
+  findCustomQuestionTagIds: jest.fn(),
+  filterGuidanceByTags: jest.fn(),
   addPlanGuidance: jest.fn(),
   getAffiliationsWithGuidanceForTemplate: mockGetAffiliationsWithGuidanceForTemplate,
   affiliationSearchSearchManagedWithPublishedGuidance: mockAffiliationSearchSearchManagedWithPublishedGuidance,
@@ -205,7 +208,7 @@ const { typeDefs } = await import("../../schema.js");
 const { resolvers } = await import('../../resolver.js');
 const { logger } = await import("../../logger.js");
 const { UserRole } = await import("../../models/User.js");
-const { buildContext, mockToken } = await import("../../__mocks__/context.js");
+const { buildContext, mockToken, passThroughTransaction } = await import("../../__mocks__/context.js");
 const guidanceGroupModule = await import('../../models/GuidanceGroup.js') as unknown as MockedGuidanceGroupModule;
 const { GuidanceGroup } = guidanceGroupModule;
 const getAffiliationsWithGuidanceForTemplateModule = await import('../../services/guidanceService.js') as unknown as MockedAffiliationWithGuidanceForTemplateModule;
@@ -821,7 +824,10 @@ describe('affiliation resolver', () => {
   });
 
   describe('Mutation.removeAffiliation', () => {
+    let withTransaction: jest.Mock;
+
     beforeEach(() => {
+      withTransaction = passThroughTransaction();
       query = `
         mutation removeAffiliation($affiliationId: Int!) {
           removeAffiliation(affiliationId: $affiliationId) {
@@ -873,6 +879,64 @@ describe('affiliation resolver', () => {
       const result = await executeQuery(query, { affiliationId: existing.id }, superAdminToken);
 
       expect(result.body.singleResult.data.removeAffiliation.id).toBe(existing.id);
+    });
+
+    // The logo is only removed once the affiliation is gone
+    it('should remove the logo after the delete, which runs in a transaction', async () => {
+      const existing = buildMockAffiliation({ id: 1, logoName: 'logo.png' });
+      existing.delete.mockResolvedValue(existing);
+      (Affiliation.findById).mockResolvedValue(existing);
+
+      await executeQuery(query, { affiliationId: existing.id }, superAdminToken);
+
+      expect(withTransaction).toHaveBeenCalledTimes(1);
+      expect(withTransaction.mock.invocationCallOrder[0]).toBeLessThan(existing.delete.mock.invocationCallOrder[0]);
+      expect(existing.delete.mock.invocationCallOrder[0])
+        .toBeLessThan((deleteAffiliationLogoFile).mock.invocationCallOrder[0]);
+    });
+
+    it('should keep the logo when the delete is refused', async () => {
+      const existing = buildMockAffiliation({
+        id: 1,
+        logoName: 'logo.png',
+        errors: { general: 'Affiliation has templates that plans use' },
+      });
+      existing.hasErrors.mockReturnValue(true);
+      existing.delete.mockResolvedValue(existing);
+      (Affiliation.findById).mockResolvedValue(existing);
+
+      const result = await executeQuery(query, { affiliationId: existing.id }, superAdminToken);
+
+      expect(result.body.singleResult.data.removeAffiliation.errors.general)
+        .toBe('Affiliation has templates that plans use');
+      expect(deleteAffiliationLogoFile).not.toHaveBeenCalled();
+    });
+
+    it('should keep the logo when nothing was deleted', async () => {
+      const existing = buildMockAffiliation({ id: 1, logoName: 'logo.png' });
+      existing.delete.mockResolvedValue(null);
+      (Affiliation.findById).mockResolvedValue(existing);
+
+      const result = await executeQuery(query, { affiliationId: existing.id }, superAdminToken);
+
+      expect(result.body.singleResult.data.removeAffiliation).toBeNull();
+      expect(deleteAffiliationLogoFile).not.toHaveBeenCalled();
+    });
+
+    // The database can refuse the delete after the published versions were taken out of use
+    it('should keep the logo and report when the delete fails', async () => {
+      const existing = buildMockAffiliation({ id: 1, logoName: 'logo.png' });
+      existing.addError.mockImplementation((key: string, msg: string) => { existing.errors[key] = msg; });
+      existing.delete.mockRejectedValue(new Error('Affiliation was not deleted'));
+      (Affiliation.findById).mockResolvedValue(existing);
+
+      const result = await executeQuery(query, { affiliationId: existing.id }, superAdminToken);
+
+      expect(result.body.singleResult.errors).toBeUndefined();
+      expect(result.body.singleResult.data.removeAffiliation.errors.general).toBe('Unable to delete Affiliation');
+      expect(deleteAffiliationLogoFile).not.toHaveBeenCalled();
+      // The transaction fails, so the versions go back to how they were
+      await expect(withTransaction.mock.results[0].value).rejects.toThrow('Affiliation was not deleted');
     });
 
     it('should still delete affiliation when logo deletion fails', async () => {

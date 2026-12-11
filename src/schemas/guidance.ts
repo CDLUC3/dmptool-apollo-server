@@ -156,12 +156,14 @@ export const typeDefs = gql`
 
   "Types of guidance sources"
   enum GuidanceSourceType {
-    "Best practice guidance from DMP Tool"
+    "Best practice guidance, from any guidance group marked as best practice"
     BEST_PRACTICE
     "Guidance from the template owner affiliation"
     TEMPLATE_OWNER
-    "Guidance from the user's affiliation"
-    USER_AFFILIATION
+    "Guidance from the affiliation that customized the template the plan was created from"
+    TEMPLATE_CUSTOMIZER
+    "Guidance from the affiliation the plan was created for"
+    PLAN_AFFILIATION
     "Guidance from user-selected affiliations"
     USER_SELECTED
     "Guidance from another affiliation that has not yet been selected by the user"

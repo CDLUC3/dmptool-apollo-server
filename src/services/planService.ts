@@ -41,6 +41,7 @@ import {
 import { removeIndexItem, updateIndexItem } from "./indexDMPService.js";
 import {
   CustomizableObjectOwnership,
+  GuidanceSourceType,
   PlanQuestion,
   PlanSection,
   PlanVersionSnapshot,
@@ -73,8 +74,11 @@ import { VersionedCustomQuestion } from "../models/VersionedCustomQuestion.js";
 import { Answer } from "../models/Answer.js";
 import { VersionedSection } from "../models/VersionedSection.js";
 import { VersionedCustomSection } from "../models/VersionedCustomSection.js";
+import { PinnedSectionTypeEnum } from "../models/CustomSection.js";
 import { VersionedTemplate } from "../models/VersionedTemplate.js";
 import {
+  filterGuidanceByTags,
+  findCustomQuestionTagIds,
   getRelevantGuidanceForPlan,
   getRelevantGuidanceForVersionedQuestion,
   GuidanceItem,
@@ -1018,8 +1022,18 @@ export async function getPlanSectionsAndQuestions(
     // created), so we don't need the plan owner's current affiliation here
     const vTemplate: VersionedTemplate = await VersionedTemplate.findById(reference, context, plan.versionedTemplateId);
     if (!affiliation || !vTemplate) return [];
+    // The template owner's affiliation, whose tab gets the template's own section and question
+    // guidance. Every template has an owner, but versionedTemplates.ownerId has no foreign key,
+    // so fall back to the plan owner's affiliation rather than fail if the affiliation is gone
+    const templateOwnerAffiliation: Affiliation =
+      await Affiliation.findByURI(reference, context, vTemplate.ownerId) || ownerAffiliation;
 
     const relevantTags: Set<RelevantTag> = await Tag.findTagIdsForVersionedTemplateId(reference, context, vTemplate.id);
+    // The customizing org's guidance is always shown under its own tab. Sources are typed by the org's
+    // role on the plan, whoever is viewing it, so every viewer gets the same tabs in the same order
+    const customizationSourceType: GuidanceSourceType = ownerAffiliation.uri === templateOwnerAffiliation.uri
+      ? 'TEMPLATE_OWNER'
+      : 'TEMPLATE_CUSTOMIZER';
 
     // First, fetch the high level info and progress for every section
     const sectionProgress: PlanSectionProgress[] = await PlanSectionProgress.findByPlanId(
@@ -1035,16 +1049,28 @@ export async function getPlanSectionsAndQuestions(
     const customSectionIds: number[] = customProgress.map((p: PlanSectionProgress): number => p.customSectionId);
 
     // Second, fetch everything for the whole plan at once
-    const [baseSections, customSections, allBaseQuestions, allBaseCustomQuestions, allCustomQuestions, filledAnswers, conditionalLogic, sectionCustomizations, questionCustomizations, guidanceSources] =
+    const [baseSections, customSections, allBaseQuestions, allBaseCustomQuestions, allCustomQuestions, filledAnswers, allAnswers, conditionalLogic, sectionCustomizations, questionCustomizations, guidanceSources] =
       await Promise.all([
         VersionedSection.findByIds(reference, context, baseSectionIds),
-        VersionedCustomSection.findByIds(reference, context, customSectionIds),
-        // Base sections can contain both base and custom questions, so we need to fetch both
+        // Custom sections from the customization version the plan was created with. Matched later on
+        // customSectionId (not the versioned id), since that's what the section progress and custom questions use
+        plan.versionedTemplateCustomizationId
+          ? VersionedCustomSection.findByCustomizationId(reference, context, plan.versionedTemplateCustomizationId)
+          : [],
+        // Base sections can contain both base and custom questions, so we need to fetch both. Custom
+        // questions come only from the customization the plan was created with (none without one),
+        // since other organizations' customizations can add questions to the same base sections
         VersionedQuestion.findByVersionedSectionIds(reference, context, baseSectionIds),
-        VersionedCustomQuestion.findByVersionedSectionIdsAndType(reference, context, baseSectionIds, 'BASE'),
+        VersionedCustomQuestion.findByVersionedSectionIdsAndType(
+          reference, context, plan.versionedTemplateCustomizationId, baseSectionIds, 'BASE'
+        ),
         // CustomSections only contain CustomQuestions, so we don't need to fetch base questions for them
-        VersionedCustomQuestion.findByVersionedSectionIdsAndType(reference, context, customSectionIds, 'CUSTOM'),
+        VersionedCustomQuestion.findByVersionedSectionIdsAndType(
+          reference, context, plan.versionedTemplateCustomizationId, customSectionIds, 'CUSTOM'
+        ),
         Answer.findFilledAnswersByPlanId(reference, context, plan.id),
+        // Blank answers are not "filled" but still exist, so the UI needs them to update rather than re-add
+        Answer.findByPlanId(reference, context, plan.id),
         // Get all conditional logic for the plan's questions
         findConditionalLogicForPlan(reference, context, baseSectionIds),
         // Get any custom guidance set on Base sections (from the customization the plan was created with)
@@ -1060,12 +1086,15 @@ export async function getPlanSectionsAndQuestions(
           )
           : [],
         // Guidance sources for the plan
-        getRelevantGuidanceForPlan(reference, context, plan.id, vTemplate, relevantTags),
+        getRelevantGuidanceForPlan(reference, context, plan.id, vTemplate, relevantTags, {
+          customizerUri: versionedCustomization?.affiliationId,
+          planAffiliationUri: plan.affiliationId,
+        }),
       ]);
 
     const baseSectionById = new Map<number, VersionedSection>(baseSections.map((s: VersionedSection) => [s.id, s]));
     const customSectionById: Map<number, VersionedCustomSection> = customSections.length > 0
-      ? new Map<number, VersionedCustomSection>(customSections.map((s: VersionedCustomSection) => [s.id, s]))
+      ? new Map<number, VersionedCustomSection>(customSections.map((s: VersionedCustomSection): [number, VersionedCustomSection] => [s.customSectionId, s]))
       : new Map<number, VersionedCustomSection>();
 
     // Group the questions into their respective sections for easier lookup later
@@ -1084,6 +1113,8 @@ export async function getPlanSectionsAndQuestions(
 
     const baseAnswersMap: Map<number, Answer> = new Map<number, Answer>(filledAnswers.map((a: Answer): [number, Answer] => [a.versionedQuestionId, a]).filter(([id]): boolean => Boolean(id)));
     const customAnswersMap: Map<number, Answer> = new Map<number, Answer>(filledAnswers.map((a: Answer): [number, Answer] => [a.versionedCustomQuestionId, a]).filter(([id]): boolean => Boolean(id)));
+    const allBaseAnswersMap: Map<number, Answer> = new Map<number, Answer>(allAnswers.map((a: Answer): [number, Answer] => [a.versionedQuestionId, a]).filter(([id]): boolean => Boolean(id)));
+    const allCustomAnswersMap: Map<number, Answer> = new Map<number, Answer>(allAnswers.map((a: Answer): [number, Answer] => [a.versionedCustomQuestionId, a]).filter(([id]): boolean => Boolean(id)));
 
     // Determine which base questions are hidden by their display logic, based on the plan's saved answers
     const sectionDisplayOrder = new Map<number, number>(baseSections.map((s: VersionedSection): [number, number] => [s.id, s.displayOrder]));
@@ -1106,25 +1137,26 @@ export async function getPlanSectionsAndQuestions(
         // Retrieve the relevant guidance sources for this question, based on the
         // plan's affiliation, any customizations, and the relevant tags
         const gSources: GuidanceSource[] = getRelevantGuidanceForVersionedQuestion(
-          affiliation,
+          ownerAffiliation,
           sectionCustomizations.find((s: VersionedSectionCustomization): boolean => s.versionedSectionId === q.versionedSectionId),
           questionCustomizations,
           relevantTags,
           guidanceSources,
-          vTemplate,
-          q
+          q,
+          customizationSourceType
         );
 
-        // See if there's already a guidance source for the plan owner's affiliation — if so,
-        // we don't need to add it again. Match on the `affiliation-` id rather than on
+        // The section and question guidance and the sample belong to the template owner, so they
+        // go in the template owner's guidance source, once. (The customizing org's own guidance
+        // is in its `customization-<uri>` source.) Match on the `affiliation-` id rather than on
         // type + orgURI: a question customization adds a `customization-<uri>` source with the
         // same type and orgURI, and if the question's own guidance/sample were pushed into it,
         // the UI (which reads one sample per source) would drop the template's sample text.
-        // Matching on id also finds the template owner's source (type TEMPLATE_OWNER) when the
-        // plan owner's org owns the template, rather than creating a second source with this id
-        const ownerSourceId = `affiliation-${ownerAffiliation.uri}`;
+        // The id also matches when the template owner customized its own template, so the guidance
+        // isn't added to a second source for the same org
+        const templateOwnerSourceId = `affiliation-${templateOwnerAffiliation.uri}`;
         let questionGSource: GuidanceSource | undefined = gSources.find((gs: GuidanceSource): boolean => {
-          return gs.id === ownerSourceId;
+          return gs.id === templateOwnerSourceId;
         });
 
         // See if the question's parent section has guidance
@@ -1137,13 +1169,13 @@ export async function getPlanSectionsAndQuestions(
         }
 
         if (!questionGSource) {
-          // If not, add a guidance source for the plan owner's affiliation, even if it has no guidance items
+          // If not, add a guidance source for the template owner, even if it has no guidance items
           questionGSource = {
-            id: ownerSourceId,
-            label: ownerAffiliation.displayName || ownerAffiliation.name,
-            shortName: ownerAffiliation.acronyms?.[0] || ownerAffiliation.displayName || ownerAffiliation.name,
-            orgURI: ownerAffiliation.uri,
-            type: 'USER_AFFILIATION',
+            id: templateOwnerSourceId,
+            label: templateOwnerAffiliation.displayName || templateOwnerAffiliation.name,
+            shortName: templateOwnerAffiliation.acronyms?.[0] || templateOwnerAffiliation.displayName || templateOwnerAffiliation.name,
+            orgURI: templateOwnerAffiliation.uri,
+            type: 'TEMPLATE_OWNER',
             hasGuidance: false,
             items: []
           };
@@ -1151,7 +1183,7 @@ export async function getPlanSectionsAndQuestions(
         }
 
         if (q.guidanceText || q.sampleText || sectionGuidance) {
-          // If the question itself has guidance or a sample, add it to the plan owner's guidance source
+          // If the section or question has guidance or a sample, add it to the template owner's guidance source
           const guidanceItem: GuidanceItem = {
             id: null,
             title: null,
@@ -1168,12 +1200,13 @@ export async function getPlanSectionsAndQuestions(
           customQuestionId: undefined,
           questionText: q.questionText,
           requirementText: q.requirementText,
+          useSampleTextAsDefault: q.useSampleTextAsDefault,
           required: q.required,
           displayOrder: idx + 1,
           displayLogicAction: q.displayLogicAction,
           displayLogicMatchType: q.displayLogicMatchType,
           hasAnswer: baseAnswersMap.has(q.id),
-          answer: baseAnswersMap.get(q.id) || undefined,
+          answer: allBaseAnswersMap.get(q.id) || undefined,
           json: q.json,
           guidanceSources: gSources.filter((gs: GuidanceSource): boolean => {
             return gs.hasGuidance;
@@ -1185,13 +1218,22 @@ export async function getPlanSectionsAndQuestions(
       // Sort custom questions by id (same as injectCustomQuestions)
       const sortedCustom: VersionedCustomQuestion[] = [...customQuestions].sort((a, b) => a.id - b.id);
 
+      // Custom questions don't have their own tags, so (as on the question page) a custom question in
+      // one of the template's sections gets the tags of the template questions in that section, falling
+      // back to the section's own tags. It then gets the same tag guidance as those questions, including
+      // the guidance of orgs the user selected. Custom questions in custom sections get no tag guidance,
+      // since there's no way to set their tags yet
+      const customQuestionTagIds: number[] = sortedCustom.length > 0
+        ? findCustomQuestionTagIds(relevantTags, isBase ? sectionId : undefined, baseQuestions)
+        : [];
+
       // Splice each custom question in after its pinned question
       for (const q of sortedCustom) {
         let customSectionGuidance: string;
 
-        // If the parent section has guidance, grab it so we can add it to the
-        // question's guidance
-        if (q.customQuestionId) {
+        // If the question sits in a custom section that has guidance, grab it so we can add it
+        // to the question's guidance
+        if (q.versionedSectionType === PinnedSectionTypeEnum.CUSTOM) {
           const parentSection: VersionedCustomSection | undefined = customSectionById.get(q.versionedSectionId);
           if (parentSection?.guidance) {
             customSectionGuidance = parentSection.guidance;
@@ -1210,27 +1252,70 @@ export async function getPlanSectionsAndQuestions(
           };
         }
 
+        const questionGuidanceSources: GuidanceSource[] = filterGuidanceByTags(guidanceSources, customQuestionTagIds);
+
+        // Take the source for the given org out of the list, or make an empty one for it
+        const takeSource = (org: Affiliation, type: GuidanceSourceType): GuidanceSource => {
+          const id = `affiliation-${org.uri}`;
+          const idx: number = questionGuidanceSources.findIndex((gs: GuidanceSource): boolean => gs.id === id);
+          if (idx !== -1) {
+            return questionGuidanceSources.splice(idx, 1)[0];
+          }
+          return {
+            id,
+            label: org.displayName || org.name,
+            shortName: org.acronyms?.[0] || org.displayName || org.name,
+            orgURI: org.uri,
+            type,
+            hasGuidance: false,
+            items: []
+          };
+        };
+
+        // The custom question's guidance and sample belong to the customizing org, whose tab comes first
+        // (the UI names the org a custom question's requirements belong to after its first tab)
+        const customizationSource: GuidanceSource = takeSource(ownerAffiliation, customizationSourceType);
+        if (guidanceItem) {
+          customizationSource.items.unshift(guidanceItem);
+          customizationSource.hasGuidance = true;
+        }
+        questionGuidanceSources.unshift(customizationSource);
+
+        // A custom question added to one of the template's own sections also gets the template
+        // owner's guidance for that section, the same section guidance its base questions show
+        const baseSectionGuidance: string | undefined = isBase ? baseSectionById.get(sectionId)?.guidance : undefined;
+        if (baseSectionGuidance?.trim()) {
+          const ownerItem: GuidanceItem = { id: null, title: null, guidanceText: baseSectionGuidance.trim() };
+          if (templateOwnerAffiliation.uri === ownerAffiliation.uri) {
+            // The template owner customized its own template: keep one tab, customization first
+            customizationSource.items.splice(guidanceItem ? 1 : 0, 0, ownerItem);
+            customizationSource.hasGuidance = true;
+          } else {
+            const ownerSource: GuidanceSource = takeSource(
+              templateOwnerAffiliation,
+              'TEMPLATE_OWNER'
+            );
+            // The section guidance goes before the owner's tag guidance, as on the template's questions
+            ownerSource.items.unshift(ownerItem);
+            ownerSource.hasGuidance = true;
+            questionGuidanceSources.splice(1, 0, ownerSource);
+          }
+        }
+
         const result: PlanQuestion = {
           questionType: 'CUSTOM' as CustomizableObjectOwnership,
           versionedQuestionId: undefined,
           customQuestionId: q.id,
           questionText: q.questionText,
           requirementText: q.requirementText,
+          useSampleTextAsDefault: q.useSampleTextAsDefault,
           required: q.required,
           hasAnswer: customAnswersMap.has(q.id),
-          answer: customAnswersMap.get(q.id) || undefined,
+          answer: allCustomAnswersMap.get(q.id) || undefined,
           json: q.json,
           // Custom questions don't have display logic
           isHidden: false,
-          guidanceSources: [{
-            id: `affiliation-${ownerAffiliation.uri}`,
-            label: ownerAffiliation.displayName || ownerAffiliation.name,
-            shortName: ownerAffiliation.acronyms?.[0] || ownerAffiliation.displayName || ownerAffiliation.name,
-            orgURI: ownerAffiliation.uri,
-            type: 'USER_AFFILIATION',
-            hasGuidance: !!guidanceItem,
-            items: [guidanceItem]
-          }]
+          guidanceSources: questionGuidanceSources
         };
 
         // Remove any empty guidance sources
@@ -1272,9 +1357,9 @@ export async function getPlanSectionsAndQuestions(
         displayOrder: progress.displayOrder,
         answeredQuestions: progress.answeredQuestions,
         totalQuestions: progress.totalQuestions,
-
-        introduction: sec.introduction,
-        requirements: sec.requirements,
+        // So one missing section returns undefined instead of breaking the whole plan page when missing, optional chaining was added
+        introduction: sec?.introduction,
+        requirements: sec?.requirements,
 
         questions: ordered
       });

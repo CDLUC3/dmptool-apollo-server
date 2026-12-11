@@ -11,18 +11,20 @@ import { VersionedQuestionCustomization } from "../models/VersionedQuestionCusto
 import { VersionedSectionCustomization } from "../models/VersionedSectionCustomization.js";
 import { VersionedCustomSection } from "../models/VersionedCustomSection.js";
 import { VersionedCustomQuestion } from "../models/VersionedCustomQuestion.js";
+import { VersionedTemplateCustomization } from "../models/VersionedTemplateCustomization.js";
 import { Plan } from "../models/Plan.js";
 import { VersionedTemplate } from "../models/VersionedTemplate.js";
 import { prepareObjectForLogs } from "../logger.js";
 import { getCurrentDate } from "../utils/helpers.js";
 import { isSuperAdmin } from "./authService.js";
 import type { GuidanceSourceType } from "../types.js";
-import {RelevantTag, Tag} from "../models/Tag.js";
+import { RelevantTag, Tag } from "../models/Tag.js";
 
 const GuidanceSourceType = {
   BEST_PRACTICE: 'BEST_PRACTICE' as const,
   TEMPLATE_OWNER: 'TEMPLATE_OWNER' as const,
-  USER_AFFILIATION: 'USER_AFFILIATION' as const,
+  TEMPLATE_CUSTOMIZER: 'TEMPLATE_CUSTOMIZER' as const,
+  PLAN_AFFILIATION: 'PLAN_AFFILIATION' as const,
   USER_SELECTED: 'USER_SELECTED' as const,
 };
 
@@ -308,9 +310,15 @@ function groupGuidanceByTag(
  * Get all guidance sources for a plan (optionally filtered by section or question)
  * And order them by priority:
  * 1. Best Practice Guidance
- * 2. User's Affiliation Guidance
+ * 2. Template Customizer's Guidance (the org whose customization the plan was created from)
+ *    and the Plan's Affiliation's Guidance (the org the plan was created for)
  * 3. Template Owner's Guidance
  * 4. User-Selected Guidance
+ *
+ * Like the old DMP Tool, guidance is worked out from the plan, not from who is viewing it:
+ * everyone who can see the plan gets steps 1-3. The user's own org is only shown when it's
+ * one of those orgs, or when the user has selected it (step 4), so a collaborator from
+ * another org doesn't get their own org's guidance added automatically.
  */
 export async function getGuidanceSourcesForPlan(
   context: MyContext,
@@ -341,8 +349,24 @@ export async function getGuidanceSourcesForPlan(
       return [];
     }
 
-    // Get user's affiliation
-    const userAffiliationUri = context.token?.affiliationId || null;
+    // The org that customized the template the plan was created from. The customization's guidance,
+    // custom sections and custom questions belong to that org, not to whoever is viewing the plan
+    // (e.g. a collaborator from another org), so they're shown under the customizing org's tab.
+    const versionedCustomization = plan.versionedTemplateCustomizationId
+      ? await VersionedTemplateCustomization.findById(reference, context, plan.versionedTemplateCustomizationId)
+      : undefined;
+    const customizerUri = versionedCustomization?.affiliationId || null;
+    // The org the plan was created for. Its guidance is shown to everyone who can see the plan
+    const planAffiliationUri = plan.affiliationId || null;
+    // Fall back to the plan's org if the plan's customization can't be found
+    const customizationOwnerUri = customizerUri || planAffiliationUri;
+    // The type of an always-shown org's source is the role it has on the plan, whoever is viewing it,
+    // so every viewer gets the same tabs in the same order (as in the old DMP Tool)
+    const sourceTypeFor = (uri: string): GuidanceSourceType => {
+      if (uri === templateOwnerUri) return GuidanceSourceType.TEMPLATE_OWNER;
+      if (uri === customizerUri) return GuidanceSourceType.TEMPLATE_CUSTOMIZER;
+      return GuidanceSourceType.PLAN_AFFILIATION;
+    };
 
     // ============================================================
     // First, get guidance text from template/section/question, and tagsMap
@@ -434,43 +458,48 @@ export async function getGuidanceSourcesForPlan(
     const versionedTemplate = await VersionedTemplate.findById(reference, context, versionedTemplateId);
     const templateOwnerUri = versionedTemplate?.ownerId;
 
+    // The customizing org's own guidance for this section/question: the custom section/question's
+    // guidance, or the customization of a base section/question
+    const isCustom = Boolean(customSectionId || customQuestionId);
+    const customGuidanceText = isCustom ? guidanceText : customizationGuidanceText;
+
     // If there are no tag ids, then just return the guidanceText from the template owner
     const sectionTagIds = Object.keys(tagsMap).map(Number);
     if (sectionTagIds.length === 0) {
       const result: GuidanceSource[] = [];
 
-      // Add primary guidance source (customization or template owner)
-      if (guidanceText) {
-        // Custom section/question guidance belongs to the institution, not the template owner
-        if ((customSectionId || customQuestionId) && userAffiliationUri) {
-          const affiliation = await Affiliation.findByURI(reference, context, userAffiliationUri);
-          if (affiliation) {
-            result.push({
-              id: `customization-${userAffiliationUri}`,
-              type: GuidanceSourceType.USER_AFFILIATION,
-              label: affiliation.displayName || affiliation.name,
-              shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
-                affiliation.displayName || affiliation.name,
-              orgURI: userAffiliationUri,
-              items: [{ guidanceText }],
-              hasGuidance: true
-            });
-          }
-          // Base section/question guidance with no tags belongs to the template owner
-        } else if (templateOwnerUri) {
-          const affiliation = await Affiliation.findByURI(reference, context, templateOwnerUri);
-          if (affiliation) {
-            result.push({
-              id: `affiliation-${templateOwnerUri}`,
-              type: GuidanceSourceType.TEMPLATE_OWNER,
-              label: affiliation.displayName || affiliation.name,
-              shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
-                affiliation.displayName || affiliation.name,
-              orgURI: templateOwnerUri,
-              items: [{ title: affiliation.displayName || affiliation.name, guidanceText }],
-              hasGuidance: true
-            });
-          }
+      // Custom section/question guidance, and the customization of a base section/question,
+      // belong to the org that customized the template, not the template owner
+      if (customGuidanceText && customizationOwnerUri) {
+        const affiliation = await Affiliation.findByURI(reference, context, customizationOwnerUri);
+        if (affiliation) {
+          result.push({
+            id: `customization-${customizationOwnerUri}`,
+            type: sourceTypeFor(customizationOwnerUri),
+            label: affiliation.displayName || affiliation.name,
+            shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
+              affiliation.displayName || affiliation.name,
+            orgURI: customizationOwnerUri,
+            items: [{ guidanceText: customGuidanceText }],
+            hasGuidance: true
+          });
+        }
+      }
+
+      // Base section/question guidance with no tags belongs to the template owner
+      if (guidanceText && !isCustom && templateOwnerUri) {
+        const affiliation = await Affiliation.findByURI(reference, context, templateOwnerUri);
+        if (affiliation) {
+          result.push({
+            id: `affiliation-${templateOwnerUri}`,
+            type: GuidanceSourceType.TEMPLATE_OWNER,
+            label: affiliation.displayName || affiliation.name,
+            shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
+              affiliation.displayName || affiliation.name,
+            orgURI: templateOwnerUri,
+            items: [{ title: affiliation.displayName || affiliation.name, guidanceText }],
+            hasGuidance: true
+          });
         }
       }
 
@@ -545,54 +574,52 @@ export async function getGuidanceSourcesForPlan(
     }
 
     // ============================================================
-    // 2. Get user's affiliation guidance
+    // 2. Template Customizer's and Plan Affiliation's Guidance
+    // Always shown, like the template owner's, so that collaborators from other orgs
+    // see the same guidance as the plan's creator. The customizer's tab also gets its
+    // customization guidance. If either org owns the template, step 3 adds its
+    // guidance to the template owner's source instead.
     // ============================================================
-    if (userAffiliationUri) {
-      const userAffiliationSelection = userSelections.find(
-        selection => selection.affiliationId === userAffiliationUri
+    for (const orgUri of [customizerUri, planAffiliationUri]) {
+      if (!orgUri || orgUri === templateOwnerUri || processedOrgURIs.has(orgUri)) {
+        continue;
+      }
+
+      const affiliation = await Affiliation.findByURI(reference, context, orgUri);
+      if (!affiliation) {
+        continue;
+      }
+
+      const tagBasedGuidance = await VersionedGuidance.findByAffiliationAndTagIds(
+        reference,
+        context,
+        orgUri,
+        sectionTagIds
       );
 
-      if (userAffiliationSelection) {
-        const affiliation = await Affiliation.findByURI(reference, context, userAffiliationUri);
+      const items = groupGuidanceByTag(tagBasedGuidance, sectionTagIds, tagsMap);
 
-        if (affiliation) {
-          // Fetch TAG-BASED guidance
-          const tagBasedGuidance = await VersionedGuidance.findByAffiliationAndTagIds(
-            reference,
-            context,
-            userAffiliationUri,
-            sectionTagIds
-          );
+      if (customGuidanceText && orgUri === customizationOwnerUri) {
+        items.unshift({
+          title: affiliation.displayName || affiliation.name,
+          guidanceText: customGuidanceText
+        });
+      }
 
-          const items = groupGuidanceByTag(tagBasedGuidance, sectionTagIds, tagsMap);
+      if (items.length > 0) {
+        guidanceSources.push({
+          id: `affiliation-${orgUri}`,
+          type: sourceTypeFor(orgUri),
+          label: affiliation.displayName || affiliation.name,
+          shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
+            affiliation.displayName ||
+            affiliation.name,
+          orgURI: orgUri,
+          items,
+          hasGuidance: true
+        });
 
-          // For custom sections/questions, the guidanceText IS the user's content — prepend it
-          // For versioned sections, customizationGuidanceText is the override — prepend it
-          const customGuidanceText = (customSectionId || customQuestionId) ? guidanceText : customizationGuidanceText;
-          if (customGuidanceText) {
-            items.unshift({
-              title: affiliation.displayName || affiliation.name,
-              guidanceText: customGuidanceText
-            });
-          }
-
-
-          if (items.length > 0) {
-            guidanceSources.push({
-              id: `affiliation-${userAffiliationUri}`,
-              type: GuidanceSourceType.USER_AFFILIATION,
-              label: affiliation.displayName || affiliation.name,
-              shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
-                affiliation.displayName ||
-                affiliation.name,
-              orgURI: userAffiliationUri,
-              items,
-              hasGuidance: true
-            });
-
-            processedOrgURIs.add(userAffiliationUri);
-          }
-        }
+        processedOrgURIs.add(orgUri);
       }
     }
 
@@ -600,61 +627,51 @@ export async function getGuidanceSourcesForPlan(
     // 3. Template Owner's Guidance
     // ============================================================
     if (templateOwnerUri) {
-      const alreadyAdded = processedOrgURIs.has(templateOwnerUri);
-      const existingSource = alreadyAdded
-        ? guidanceSources.find(s => s.orgURI === templateOwnerUri)
-        : null;
+      const affiliation = await Affiliation.findByURI(reference, context, templateOwnerUri);
 
-      if (alreadyAdded && existingSource) {
-        // Template owner's affiliation guidance was already added in step 2
-        // (e.g., because the current user shares the template owner's affiliation).
-        // Still need to attach the section/question's own guidanceText, which is
-        // only ever sourced here.
-        if (guidanceText && !customSectionId && !customQuestionId) {
-          existingSource.items.unshift({
-            title: existingSource.label,
+      if (affiliation) {
+        const tagBasedGuidance = await VersionedGuidance.findByAffiliationAndTagIds(
+          reference,
+          context,
+          templateOwnerUri,
+          sectionTagIds
+        );
+
+        const items = groupGuidanceByTag(tagBasedGuidance, sectionTagIds, tagsMap);
+
+        // The template owner customized its own template: one tab, the section/question's
+        // own guidance first, then the customization
+        if (customGuidanceText && customizationOwnerUri === templateOwnerUri) {
+          items.unshift({
+            title: affiliation.displayName || affiliation.name,
+            guidanceText: customGuidanceText
+          });
+        }
+        if (guidanceText && !isCustom) {
+          items.unshift({
+            title: affiliation.displayName || affiliation.name,
             guidanceText
           });
         }
-      } else {
-        const affiliation = await Affiliation.findByURI(reference, context, templateOwnerUri);
 
-        if (affiliation) {
-          const tagBasedGuidance = await VersionedGuidance.findByAffiliationAndTagIds(
-            reference,
-            context,
-            templateOwnerUri,
-            sectionTagIds
-          );
+        guidanceSources.push({
+          id: `affiliation-${templateOwnerUri}`,
+          type: sourceTypeFor(templateOwnerUri),
+          label: affiliation.displayName || affiliation.name,
+          shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
+            affiliation.displayName ||
+            affiliation.name,
+          orgURI: templateOwnerUri,
+          items,
+          hasGuidance: true
+        });
 
-          const items = groupGuidanceByTag(tagBasedGuidance, sectionTagIds, tagsMap);
-
-          if (guidanceText && !customSectionId && !customQuestionId) {
-            items.unshift({
-              title: affiliation.displayName || affiliation.name,
-              guidanceText
-            });
-          }
-
-          guidanceSources.push({
-            id: `affiliation-${templateOwnerUri}`,
-            type: GuidanceSourceType.TEMPLATE_OWNER,
-            label: affiliation.displayName || affiliation.name,
-            shortName: (affiliation.acronyms && affiliation.acronyms[0]) ||
-              affiliation.displayName ||
-              affiliation.name,
-            orgURI: templateOwnerUri,
-            items,
-            hasGuidance: true
-          });
-
-          processedOrgURIs.add(templateOwnerUri);
-        }
+        processedOrgURIs.add(templateOwnerUri);
       }
     }
 
     // ============================================================
-    // 4. User-Selected Guidance (everything else)
+    // 4. User-Selected Guidance (everything else, including the user's own org if they selected it)
     // ============================================================
     for (const selection of userSelections) {
       const affiliationUri = selection.affiliationId;
@@ -797,6 +814,30 @@ export async function getSectionTagIds(
 }
 
 /**
+ * Get question tag IDs for all questions in a template (just IDs, no names)
+ */
+export async function getQuestionTagIds(
+  context: MyContext,
+  versionedTemplateId: number
+): Promise<number[]> {
+  const sql = `
+    SELECT DISTINCT vqt.tagId
+    FROM versionedQuestionTags vqt
+    JOIN versionedQuestions vq ON vqt.versionedQuestionId = vq.id
+    WHERE vq.versionedTemplateId = ?
+    ORDER BY vqt.tagId;
+  `;
+
+  try {
+    const results = await PlanGuidance.query(context, sql, [versionedTemplateId.toString()]);
+    return results ? results.map((row: { tagId: number }) => row.tagId) : [];
+  } catch (err) {
+    context.logger.error({ err, sql, versionedTemplateId }, 'Error fetching question tag IDs');
+    return [];
+  }
+}
+
+/**
  * Get section tags map (tagId -> tagName) for all sections in a template
  */
 export async function getSectionTagsMap(
@@ -931,7 +972,8 @@ export async function addPlanGuidance(
  * Get managed affiliations with published template-specific or tag-based guidance
  * Returns affiliation URIs that have:
  * 1. Template-specific guidance (section/question level) as template owner
- * 2. Published versionedGuidance matching all tags in the template
+ * 2. Published versionedGuidance matching any of the template's question tags (or, if its
+ *    questions have none, its legacy section tags)
  */
 export async function getAffiliationsWithGuidanceForTemplate(
   context: MyContext,
@@ -983,8 +1025,12 @@ export async function getAffiliationsWithGuidanceForTemplate(
     // 2. Get ALL affiliations with published guidance matching any tags in the template
     // ============================================================
 
-    // Get all section tag IDs for the template
-    const sectionTagIds = await getSectionTagIds(context, versionedTemplateId);
+    // Get the template's tag IDs. Tags are set on questions now, so prefer the question
+    // tags, falling back to the legacy section tags, as the rest of the guidance code does
+    const questionTagIds = await getQuestionTagIds(context, versionedTemplateId);
+    const sectionTagIds = questionTagIds.length > 0
+      ? questionTagIds
+      : await getSectionTagIds(context, versionedTemplateId);
 
     if (sectionTagIds.length > 0) {
       const tagPlaceholders = sectionTagIds.map(() => '?').join(',');
@@ -994,11 +1040,10 @@ export async function getAffiliationsWithGuidanceForTemplate(
         FROM guidanceGroups gg
         INNER JOIN versionedGuidanceGroups vgg ON vgg.guidanceGroupId = gg.id
         INNER JOIN versionedGuidance vg ON vg.versionedGuidanceGroupId = vgg.id
-        INNER JOIN guidance g ON g.id = vg.guidanceId
         WHERE vgg.active = 1
           AND vg.tagId IN (${tagPlaceholders})
-          AND g.guidanceText IS NOT NULL
-          AND g.guidanceText != ''
+          AND vg.guidanceText IS NOT NULL
+          AND vg.guidanceText != ''
       `;
 
       const values = sectionTagIds.map(id => id.toString());
@@ -1045,7 +1090,7 @@ export async function getAllAvailableGuidanceForVersionedTemplate(
       IF(gg.bestPractice = 1, 'bestPractice', CONCAT('affiliation-', a.uri)) AS id,
       a.displayName AS label, COALESCE(a.acronyms->>'$[0]', a.name) AS shortName, a.uri AS uri,
       IF(gg.bestPractice = 1, 'BEST_PRACTICE',
-      IF(a.uri = ?, 'TEMPLATE_OWNER', IF(a.uri = ?, 'USER_AFFILIATION', 'OTHER_AFFILIATION'))) AS type,
+      IF(a.uri = ?, 'TEMPLATE_OWNER', 'OTHER_AFFILIATION')) AS type,
       vg.tagId AS tagId, t.name AS tagName, vg.guidanceText AS guidanceText
     FROM guidanceGroups AS gg
       JOIN affiliations AS a ON a.uri = gg.affiliationId
@@ -1057,7 +1102,6 @@ export async function getAllAvailableGuidanceForVersionedTemplate(
   `;
   const vals: string[] = [
     versionedTemplate.ownerId,
-    context.token.affiliationId,
     ...tagIds.map((tagId: number): string => tagId.toString())
   ];
   const results: RelevantGuidanceRow[] = await PlanGuidance.query(context, sql, vals, reference);
@@ -1103,14 +1147,16 @@ export async function getAllAvailableGuidanceForVersionedTemplate(
 }
 
 /**
- * Get all relevant guidance for a plan, including best practice, user's affiliation,
- * template owner, and user-selected guidance.
+ * Get all relevant guidance for a plan, including best practice, template owner,
+ * template customizer, the plan's affiliation, and user-selected guidance.
  *
  * @param reference the reference string for logging
  * @param context the MyContext object
  * @param planId the ID of the plan
  * @param versionedTemplate the VersionedTemplate object
  * @param tagIds the set of tag IDs relevant to the plan
+ * @param orgs.customizerUri the affiliation that customized the template the plan was created from, if any
+ * @param orgs.planAffiliationUri the affiliation the plan was created for, if any
  * @returns a Promise that resolves to an array of GuidanceSource objects
  */
 export async function getRelevantGuidanceForPlan(
@@ -1118,18 +1164,30 @@ export async function getRelevantGuidanceForPlan(
   context: MyContext,
   planId: number,
   versionedTemplate: VersionedTemplate,
-  tagIds: Set<RelevantTag>
+  tagIds: Set<RelevantTag>,
+  { customizerUri, planAffiliationUri }: { customizerUri?: string | null; planAffiliationUri?: string | null } = {}
 ): Promise<GuidanceSource[]> {
   const distinctTagIds: Set<string> = new Set<string>(Array.from(tagIds)
     .map((rt: RelevantTag): string => rt.tagId?.toString())
     .filter(Boolean) as string[]);
+  if (distinctTagIds.size === 0) {
+    return [];
+  }
 
   const placeholders: string = Array.from(distinctTagIds).map(() => '?').join(',');
+  // Like the old DMP Tool, the guidance is worked out from the plan, not from who is viewing it. The first
+  // query always returns the template owner, the org that customized the template and the org the plan was
+  // created for, so collaborators from other orgs see the same guidance as the plan's creator. The user's
+  // own org isn't added automatically; it's only returned by the second query, if the user selected it.
+  // The second query, which gets the guidance of every org in the plan's `planGuidance` table, leaves out
+  // those orgs, because the first query already returns them.
+  // UNION only removes identical rows, but the types were different, so the second query would return duplicates of the first query's rows.
   const sql = `
     SELECT
       IF(gg.bestPractice = 1, 'bestPractice', CONCAT('affiliation-', a.uri)) AS id,
       a.displayName AS label, COALESCE(a.acronyms->>'$[0]', a.name) AS shortName, a.uri AS uri,
-      IF(gg.bestPractice = 1, 'BEST_PRACTICE', IF(a.uri = ?, 'USER_AFFILIATION', 'TEMPLATE_OWNER')) AS type,
+      IF(gg.bestPractice = 1, 'BEST_PRACTICE',
+      IF(a.uri = ?, 'TEMPLATE_OWNER', IF(a.uri = ?, 'TEMPLATE_CUSTOMIZER', 'PLAN_AFFILIATION'))) AS type,
       vg.tagId AS tagId, t.name AS tagName, vg.guidanceText AS guidanceText
     FROM guidanceGroups AS gg
       JOIN affiliations AS a ON a.uri = gg.affiliationId
@@ -1137,7 +1195,7 @@ export async function getRelevantGuidanceForPlan(
         JOIN versionedGuidance AS vg ON vg.versionedGuidanceGroupId = vgg.id
           JOIN tags AS t ON t.id = vg.tagId
     WHERE vgg.active = 1
-      AND (vgg.bestPractice = 1 OR gg.affiliationId IN (?, ?))
+      AND (vgg.bestPractice = 1 OR gg.affiliationId IN (?, ?, ?))
       AND vg.tagId IN (${placeholders})
 
     UNION
@@ -1154,16 +1212,24 @@ export async function getRelevantGuidanceForPlan(
           JOIN versionedGuidance AS vg ON vg.versionedGuidanceGroupId = vgg.id
             JOIN tags AS t ON t.id = vg.tagId
     WHERE pg.planId = ? AND pg.userId = ? AND vgg.bestPractice != 1
+      AND vgg.active = 1
+      AND pg.affiliationId NOT IN (?, ?, ?)
       AND vg.tagId IN (${placeholders});
   `;
 
   const vals: string[] = [
-    context.token.affiliationId,
     versionedTemplate.ownerId,
-    context.token.affiliationId,
+    customizerUri ?? '',
+    versionedTemplate.ownerId,
+    customizerUri ?? '',
+    planAffiliationUri ?? '',
     ...distinctTagIds,
     planId.toString(),
     context.token.id.toString(),
+    // NOT IN with a NULL matches nothing, so use '' for a missing owner, customizer or plan org
+    versionedTemplate.ownerId ?? '',
+    customizerUri ?? '',
+    planAffiliationUri ?? '',
     ...distinctTagIds
   ];
 
@@ -1210,16 +1276,65 @@ export async function getRelevantGuidanceForPlan(
 }
 
 /**
+ * Get the tags for the custom questions in one of the template's sections, since custom questions
+ * don't have their own. Like getGuidanceSourcesForPlan, this prefers the tags of the section's
+ * template questions, falling back to the legacy section tags.
+ * Custom questions in custom sections get no tags (there's no way to set them yet), so they get
+ * no tag guidance.
+ *
+ * @param relevantTags the tags of the template's questions and sections
+ * @param versionedSectionId the template section the custom questions are in, or undefined for a custom section
+ * @param sectionQuestions the template questions in that section
+ * @returns the distinct tag ids
+ */
+export function findCustomQuestionTagIds(
+  relevantTags: Set<RelevantTag>,
+  versionedSectionId: number | undefined,
+  sectionQuestions: VersionedQuestion[]
+): number[] {
+  if (!versionedSectionId) {
+    return [];
+  }
+
+  const tags: RelevantTag[] = [...relevantTags];
+  const questionIds = new Set<number>(sectionQuestions.map((q: VersionedQuestion): number => q.id));
+  const questionTags: RelevantTag[] = tags.filter((rt: RelevantTag): boolean => questionIds.has(rt.versionedQuestionId));
+  const chosen: RelevantTag[] = questionTags.length > 0
+    ? questionTags
+    : tags.filter((rt: RelevantTag): boolean => rt.versionedSectionId === versionedSectionId);
+  return [...new Set<number>(chosen.map((rt: RelevantTag): number => rt.tagId))];
+}
+
+/**
+ * Copy each GuidanceSource with only the items for the given tags. The copies have their own
+ * items arrays, so guidance can be added to them without changing the shared sources.
+ *
+ * @param availableGuidance the guidance sources for the whole plan
+ * @param tagIds the tags of the question
+ * @returns the guidance sources, each with only the items that match one of the tags
+ */
+export function filterGuidanceByTags(
+  availableGuidance: GuidanceSource[],
+  tagIds: number[]
+): GuidanceSource[] {
+  return availableGuidance.map((gs: GuidanceSource): GuidanceSource => ({
+    ...gs,
+    items: gs.items.filter((item: GuidanceItem): boolean => tagIds.includes(item.id)),
+  }));
+}
+
+/**
  * Get all relevant guidance for a specific versioned question, including best
  * practice, user's affiliation, template owner, and user-selected guidance.
  *
- * @param affiliation the user's affiliation
+ * @param affiliation the affiliation that customized the template the plan was created from
  * @param sectionCustomization the section customization for the versioned question
  * @param guidanceCustomizations the list of guidance customizations for the versioned question
  * @param relevantTags the set of relevant tags for the versioned question
  * @param availableGuidance the list of available guidance sources
- * @param versionedTemplate the VersionedTemplate object
  * @param versionedQuestion the VersionedQuestion object
+ * @param customizationSourceType TEMPLATE_OWNER if the template owner customized its own template,
+ * otherwise TEMPLATE_CUSTOMIZER
  * @returns a Promise that resolves to a Map of GuidanceSource objects keyed by their ID
  * with guidance relevant to the specified question
  */
@@ -1229,8 +1344,8 @@ export function getRelevantGuidanceForVersionedQuestion(
   guidanceCustomizations: VersionedQuestionCustomization[],
   relevantTags: Set<RelevantTag>,
   availableGuidance: GuidanceSource[],
-  versionedTemplate: VersionedTemplate,
-  versionedQuestion: VersionedQuestion
+  versionedQuestion: VersionedQuestion,
+  customizationSourceType: GuidanceSourceType = GuidanceSourceType.TEMPLATE_CUSTOMIZER
 ): GuidanceSource[] {
   // Load the GuidanceSources relevant to this question based on the question's tags
   // (or its parent section's tags)
@@ -1240,24 +1355,11 @@ export function getRelevantGuidanceForVersionedQuestion(
     })
     ?.map((rt: RelevantTag): number => rt.tagId) || [];
 
-  const gSources: Map<string, GuidanceSource> = new Map<string, GuidanceSource>(availableGuidance.map((gs: GuidanceSource): [string, GuidanceSource] => {
-    // Get any items from the GuidanceSource that match one of the tags for the question.
-    const itemSet: Set<GuidanceItem> = new Set<GuidanceItem>(gs.items.filter((item: GuidanceItem): boolean => {
-      return tags.includes(item.id);
-    }));
-    const matchingItems: GuidanceItem[] = Array.from(itemSet);
-
-    // Add any question specific guidance and sample text added by the template owner
-    if (versionedQuestion.guidanceText && gs.id === `affiliation-${versionedTemplate.ownerId}`) {
-      matchingItems.push({
-        id: null,
-        title: null,
-        guidanceText: versionedQuestion.guidanceText
-      });
-    }
-
-    return [gs.id, { ...gs, items: matchingItems }];
-  }));
+  // The template owner's section and question guidance and sample are added by
+  // getPlanSectionsAndQuestions, so they aren't added here too
+  const gSources: Map<string, GuidanceSource> = new Map<string, GuidanceSource>(
+    filterGuidanceByTags(availableGuidance, tags).map((gs: GuidanceSource): [string, GuidanceSource] => [gs.id, gs])
+  );
 
 
   const guidanceText: string[] = []
@@ -1276,12 +1378,12 @@ export function getRelevantGuidanceForVersionedQuestion(
   }
 
   // If there was any section or question customization guidance, add it as a
-  // new GuidanceSource for the plan owner's affiliation
+  // new GuidanceSource for the customizing org's affiliation
   if (guidanceText.length > 0) {
     const sourceId = `customization-${affiliation.uri}`;
     gSources.set(sourceId, {
       id: sourceId,
-      type: 'USER_AFFILIATION',
+      type: customizationSourceType,
       label: affiliation.displayName || affiliation.name,
       shortName: affiliation.acronyms?.[0] || affiliation.displayName || affiliation.name,
       orgURI: affiliation.uri,

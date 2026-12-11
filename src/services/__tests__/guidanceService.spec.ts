@@ -163,6 +163,13 @@ jest.unstable_mockModule('../../models/VersionedCustomQuestion.js', () => ({
   VersionedCustomQuestion: { findById: mockVersionedCustomQuestionFindById },
 }));
 
+// --- models/VersionedTemplateCustomization.js ---
+const mockVersionedTemplateCustomizationFindById = jest.fn<(...args: any[]) => Promise<any>>();
+
+jest.unstable_mockModule('../../models/VersionedTemplateCustomization.js', () => ({
+  VersionedTemplateCustomization: { findById: mockVersionedTemplateCustomizationFindById },
+}));
+
 // --- models/Affiliation.js ---
 const mockAffiliationFindByURI = jest.fn<(...args: any[]) => Promise<any>>();
 const mockAffiliationQuery = jest.fn<(...args: any[]) => Promise<any>>();
@@ -564,6 +571,59 @@ describe("getAffiliationsWithGuidanceForTemplate", () => {
     ]);
   });
 
+  it("uses the template's question tags, so orgs with guidance for them can be found", async () => {
+    mockVersionedTemplateFindById.mockResolvedValue({ id: 1, ownerId: "https://ror.org/021nxhr62" });
+    mockAffiliationQuery
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ affiliationId: "https://ror.org/yale" }]);
+    // Question tags first; the section tags aren't needed
+    mockPlanGuidanceQuery.mockResolvedValueOnce([{ tagId: 3 }, { tagId: 4 }]);
+
+    const result = await guidanceService.getAffiliationsWithGuidanceForTemplate(context, 1);
+
+    expect(mockPlanGuidanceQuery).toHaveBeenCalledTimes(1);
+    expect(mockPlanGuidanceQuery.mock.calls[0][1]).toContain("versionedQuestionTags");
+    expect(mockAffiliationQuery.mock.calls[2][2]).toEqual(["3", "4"]);
+    expect(result).toEqual(["https://ror.org/yale"]);
+  });
+
+  it("falls back to the template's section tags when its questions have none", async () => {
+    mockVersionedTemplateFindById.mockResolvedValue({ id: 1, ownerId: "https://ror.org/021nxhr62" });
+    mockAffiliationQuery
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ affiliationId: "https://ror.org/yale" }]);
+    mockPlanGuidanceQuery
+      .mockResolvedValueOnce([]) // no question tags
+      .mockResolvedValueOnce([{ tagId: 7 }]); // section tags
+
+    const result = await guidanceService.getAffiliationsWithGuidanceForTemplate(context, 1);
+
+    expect(mockPlanGuidanceQuery.mock.calls[1][1]).toContain("versionedSectionTags");
+    expect(mockAffiliationQuery.mock.calls[2][2]).toEqual(["7"]);
+    expect(result).toEqual(["https://ror.org/yale"]);
+  });
+
+  // A published guidance text outlives its editable one, and plans show the published text
+  it("finds affiliations by their published guidance, not the editable text", async () => {
+    mockVersionedTemplateFindById.mockResolvedValue({ id: 1, ownerId: "https://example.org/affiliations/1" });
+
+    mockAffiliationQuery
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ count: 0 }])
+      .mockResolvedValueOnce([{ affiliationId: "https://example.org/affiliations/2" }]);
+
+    mockPlanGuidanceQuery.mockResolvedValue([{ tagId: 1 }]);
+
+    const result = await guidanceService.getAffiliationsWithGuidanceForTemplate(context, 1);
+
+    expect(result).toEqual(["https://example.org/affiliations/2"]);
+    const tagQuery = mockAffiliationQuery.mock.calls[2][1] as string;
+    expect(tagQuery).toContain("vg.guidanceText");
+    expect(tagQuery).not.toContain("JOIN guidance g");
+  });
+
   it("does not duplicate template owner URI if they match user affiliation", async () => {
     const mockTemplate = { id: 1, ownerId: "https://ror.org/021nxhr62" };
     const userContext = {
@@ -780,12 +840,13 @@ describe("getGuidanceSourcesForPlan", () => {
     });
   });
 
-  it("should prepend section customization guidanceText to user affiliation items", async () => {
+  it("should prepend section customization guidanceText to the customizing org's items, typed by its role", async () => {
     const userAffiliationUri = "https://ror.org/03yrm5c26";
     const localContext = { ...context, token: { ...context.token, affiliationId: userAffiliationUri } };
     const customizedPlan = { ...mockPlan, versionedTemplateCustomizationId: 12 };
 
     mockPlanFindById.mockResolvedValue(customizedPlan);
+    mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: userAffiliationUri });
     mockPlanGuidanceQuery.mockResolvedValue([{ id: 1, name: "Data Sharing" }]);
     mockVersionedSectionFindById.mockResolvedValue({ guidance: null });
     mockVersionedSectionCustomizationFind.mockResolvedValue({
@@ -811,7 +872,7 @@ describe("getGuidanceSourcesForPlan", () => {
     );
     const userSource = result.find((s: any) => s.id === `affiliation-${userAffiliationUri}`);
     expect(userSource).toBeDefined();
-    expect(userSource.type).toEqual("USER_AFFILIATION");
+    expect(userSource.type).toEqual("TEMPLATE_CUSTOMIZER");
     expect(userSource.items[0].guidanceText).toEqual("Customized section guidance");
   });
 
@@ -821,6 +882,7 @@ describe("getGuidanceSourcesForPlan", () => {
     const customizedPlan = { ...mockPlan, versionedTemplateCustomizationId: 12 };
 
     mockPlanFindById.mockResolvedValue(customizedPlan);
+    mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: userAffiliationUri });
     mockVersionedQuestionFindById.mockResolvedValue({
       id: 10, versionedSectionId: 5, guidanceText: null,
     });
@@ -953,14 +1015,15 @@ describe("getGuidanceSourcesForPlan", () => {
     expect(result[0]).toMatchObject({ id: "bestPractice", type: "BEST_PRACTICE" });
   });
 
-  it("should attribute guidanceText to user affiliation when customQuestionId is provided and no tags", async () => {
+  it("should attribute guidanceText to user affiliation when the user's org added the custom question and there are no tags", async () => {
     const userAffiliationUri = "https://ror.org/03yrm5c26";
     const localContext = {
       ...context,
       token: { ...context.token, affiliationId: userAffiliationUri },
     };
 
-    mockPlanFindById.mockResolvedValue(mockPlan);
+    mockPlanFindById.mockResolvedValue({ ...mockPlan, versionedTemplateCustomizationId: 12 });
+    mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: userAffiliationUri });
     mockVersionedCustomQuestionFindById.mockResolvedValue({
       id: 42,
       versionedSectionType: 'BASE',
@@ -980,7 +1043,7 @@ describe("getGuidanceSourcesForPlan", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
-      type: "USER_AFFILIATION",
+      type: "TEMPLATE_CUSTOMIZER",
       orgURI: userAffiliationUri,
       hasGuidance: true,
     });
@@ -1020,12 +1083,329 @@ describe("getGuidanceSourcesForPlan", () => {
     expect(templateOwnerSource.items).toHaveLength(1);
     expect(templateOwnerSource.items[0].guidanceText).toEqual("NSF tag guidance");
   });
+
+  describe("when a collaborator from another org views a plan made from a customized template", () => {
+    const viewerUri = "https://ror.org/collaborator-org";
+    const customizerUri = "https://ror.org/03yrm5c26"; // CDL customized the template
+    const ownerUri = mockVersionedTemplate.ownerId; // NSF owns the template
+    const customizedPlan = { ...mockPlan, versionedTemplateCustomizationId: 12 };
+    let viewerContext: MyContext;
+
+    beforeEach(() => {
+      viewerContext = { ...context, token: { ...context.token, affiliationId: viewerUri } } as MyContext;
+      mockPlanFindById.mockResolvedValue(customizedPlan);
+      mockVersionedTemplateFindById.mockResolvedValue(mockVersionedTemplate);
+      mockPlanGuidanceFindByPlanAndUserId.mockResolvedValue([]);
+      mockVersionedGuidanceFindBestPracticeByTagIds.mockResolvedValue([]);
+      mockVersionedGuidanceFindByAffiliationAndTagIds.mockImplementation((_: any, __: any, uri: any) => {
+        if (uri === customizerUri) return Promise.resolve([{ tagId: 1, guidanceText: "CDL tag guidance" }]);
+        if (uri === ownerUri) return Promise.resolve([{ tagId: 1, guidanceText: "NSF tag guidance" }]);
+        return Promise.resolve([]);
+      });
+      mockAffiliationFindByURI.mockImplementation((_: any, __: any, uri: any) => {
+        if (uri === customizerUri) return Promise.resolve(mockAffiliationCDL);
+        if (uri === ownerUri) return Promise.resolve(mockAffiliationNSF);
+        return Promise.resolve(null);
+      });
+    });
+
+    it("shows the customizing org's tag and customization guidance under the customizing org", async () => {
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+      mockVersionedQuestionFindById.mockResolvedValue({ id: 10, versionedSectionId: 5, guidanceText: null });
+      mockPlanGuidanceQuery.mockResolvedValue([{ id: 1, name: "Data Sharing" }]);
+      mockVersionedQuestionCustomizationFind.mockResolvedValue({ guidanceText: "Customized question guidance" });
+
+      const result = await guidanceService.getGuidanceSourcesForPlan(viewerContext, customizedPlan.id, undefined, 10);
+
+      expect(mockVersionedTemplateCustomizationFindById).toHaveBeenCalledWith(expect.any(String), viewerContext, 12);
+      expect(result.map((s: any) => [s.id, s.type])).toEqual([
+        [`affiliation-${customizerUri}`, "TEMPLATE_CUSTOMIZER"],
+        [`affiliation-${ownerUri}`, "TEMPLATE_OWNER"],
+      ]);
+      expect(result[0].items.map((i: any) => i.guidanceText)).toEqual([
+        "Customized question guidance",
+        "CDL tag guidance",
+      ]);
+      expect(result[1].items.map((i: any) => i.guidanceText)).toEqual(["NSF tag guidance"]);
+    });
+
+    it("shows a custom question's guidance under the customizing org when there are no tags", async () => {
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+      mockVersionedCustomQuestionFindById.mockResolvedValue({
+        id: 42, versionedSectionType: 'BASE', versionedSectionId: 7, guidanceText: "Custom question guidance",
+      });
+      mockPlanGuidanceQuery.mockResolvedValue([]);
+
+      const result = await guidanceService.getGuidanceSourcesForPlan(
+        viewerContext, customizedPlan.id, undefined, undefined, undefined, 42
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        id: `customization-${customizerUri}`,
+        type: "TEMPLATE_CUSTOMIZER",
+        orgURI: customizerUri,
+        items: [{ guidanceText: "Custom question guidance" }],
+      });
+    });
+
+    it("shows a base section's customization alongside the template owner's guidance when there are no tags", async () => {
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+      mockVersionedSectionFindById.mockResolvedValue({ guidance: "Template-level guidance" });
+      mockVersionedSectionCustomizationFind.mockResolvedValue({ guidance: "Customized section guidance" });
+      mockPlanGuidanceQuery.mockResolvedValue([]);
+
+      const result = await guidanceService.getGuidanceSourcesForPlan(viewerContext, customizedPlan.id, 1);
+
+      expect(result).toEqual([
+        expect.objectContaining({
+          id: `customization-${customizerUri}`,
+          type: "TEMPLATE_CUSTOMIZER",
+          items: [{ guidanceText: "Customized section guidance" }],
+        }),
+        expect.objectContaining({
+          id: `affiliation-${ownerUri}`,
+          type: "TEMPLATE_OWNER",
+          items: [expect.objectContaining({ guidanceText: "Template-level guidance" })],
+        }),
+      ]);
+    });
+
+    it("adds the customization to the template owner's tab when the template owner customized its own template", async () => {
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: ownerUri });
+      mockVersionedSectionFindById.mockResolvedValue({ guidance: "Template-level guidance" });
+      mockVersionedSectionCustomizationFind.mockResolvedValue({ guidance: "Customized section guidance" });
+      mockPlanGuidanceQuery.mockResolvedValue([{ id: 1, name: "Data Sharing" }]);
+
+      const result = await guidanceService.getGuidanceSourcesForPlan(viewerContext, customizedPlan.id, 1);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ id: `affiliation-${ownerUri}`, type: "TEMPLATE_OWNER" });
+      expect(result[0].items.map((i: any) => i.guidanceText)).toEqual([
+        "Template-level guidance",
+        "Customized section guidance",
+        "NSF tag guidance",
+      ]);
+    });
+
+    it("types the customizing org by its role even when it's the user's own org", async () => {
+      const customizerContext = { ...context, token: { ...context.token, affiliationId: customizerUri } } as MyContext;
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+      mockVersionedSectionFindById.mockResolvedValue({ guidance: null });
+      mockVersionedSectionCustomizationFind.mockResolvedValue({ guidance: "Customized section guidance" });
+      mockPlanGuidanceQuery.mockResolvedValue([{ id: 1, name: "Data Sharing" }]);
+
+      // No planGuidance row for the user's own org, but the customization is still shown
+      const result = await guidanceService.getGuidanceSourcesForPlan(customizerContext, customizedPlan.id, 1);
+
+      const customizerSource = result.find((s: any) => s.orgURI === customizerUri);
+      expect(customizerSource).toMatchObject({ id: `affiliation-${customizerUri}`, type: "TEMPLATE_CUSTOMIZER" });
+      expect(customizerSource.items.map((i: any) => i.guidanceText)).toEqual([
+        "Customized section guidance",
+        "CDL tag guidance",
+      ]);
+    });
+
+    it("doesn't show the collaborator's own org's guidance unless they selected it", async () => {
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+      mockVersionedQuestionFindById.mockResolvedValue({ id: 10, versionedSectionId: 5, guidanceText: null });
+      mockPlanGuidanceQuery.mockResolvedValue([{ id: 1, name: "Data Sharing" }]);
+      mockVersionedQuestionCustomizationFind.mockResolvedValue(null);
+      mockVersionedGuidanceFindByAffiliationAndTagIds.mockImplementation((_: any, __: any, uri: any) => {
+        if (uri === viewerUri) return Promise.resolve([{ tagId: 1, guidanceText: "Collaborator org tag guidance" }]);
+        if (uri === customizerUri) return Promise.resolve([{ tagId: 1, guidanceText: "CDL tag guidance" }]);
+        return Promise.resolve([]);
+      });
+      mockAffiliationFindByURI.mockImplementation((_: any, __: any, uri: any) => {
+        if (uri === viewerUri) return Promise.resolve(mockAffiliationNIH);
+        if (uri === customizerUri) return Promise.resolve(mockAffiliationCDL);
+        if (uri === ownerUri) return Promise.resolve(mockAffiliationNSF);
+        return Promise.resolve(null);
+      });
+
+      const notSelected = await guidanceService.getGuidanceSourcesForPlan(viewerContext, customizedPlan.id, undefined, 10);
+      expect(notSelected.some((s: any) => s.orgURI === viewerUri)).toBe(false);
+
+      // Once they select their own org, it shows as a selection they can remove
+      mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+      mockPlanGuidanceFindByPlanAndUserId.mockResolvedValue([{ affiliationId: viewerUri, userId: 1 }]);
+      const selected = await guidanceService.getGuidanceSourcesForPlan(viewerContext, customizedPlan.id, undefined, 10);
+      expect(selected.find((s: any) => s.orgURI === viewerUri)).toMatchObject({
+        id: `affiliation-${viewerUri}`,
+        type: "USER_SELECTED",
+        items: [expect.objectContaining({ guidanceText: "Collaborator org tag guidance" })],
+      });
+    });
+
+    describe("the plan's own org (plans.affiliationId)", () => {
+      const planOrgUri = "https://ror.org/01cwqze88"; // NIH stands in for the org the plan was created for
+
+      beforeEach(() => {
+        mockVersionedQuestionFindById.mockResolvedValue({ id: 10, versionedSectionId: 5, guidanceText: null });
+        mockPlanGuidanceQuery.mockResolvedValue([{ id: 1, name: "Data Sharing" }]);
+        mockVersionedQuestionCustomizationFind.mockResolvedValue(null);
+        mockVersionedGuidanceFindByAffiliationAndTagIds.mockImplementation((_: any, __: any, uri: any) => {
+          if (uri === customizerUri) return Promise.resolve([{ tagId: 1, guidanceText: "CDL tag guidance" }]);
+          if (uri === ownerUri) return Promise.resolve([{ tagId: 1, guidanceText: "NSF tag guidance" }]);
+          if (uri === planOrgUri) return Promise.resolve([{ tagId: 1, guidanceText: "NIH tag guidance" }]);
+          return Promise.resolve([]);
+        });
+        mockAffiliationFindByURI.mockImplementation((_: any, __: any, uri: any) => {
+          if (uri === customizerUri) return Promise.resolve(mockAffiliationCDL);
+          if (uri === ownerUri) return Promise.resolve(mockAffiliationNSF);
+          if (uri === planOrgUri) return Promise.resolve(mockAffiliationNIH);
+          return Promise.resolve(null);
+        });
+      });
+
+      it("shows the plan's org's tag guidance to a collaborator when the template isn't customized", async () => {
+        const plan = { ...mockPlan, affiliationId: planOrgUri };
+        mockPlanFindById.mockResolvedValue(plan);
+
+        const result = await guidanceService.getGuidanceSourcesForPlan(viewerContext, plan.id, undefined, 10);
+
+        expect(mockVersionedTemplateCustomizationFindById).not.toHaveBeenCalled();
+        expect(result.map((s: any) => [s.id, s.type])).toEqual([
+          [`affiliation-${planOrgUri}`, "PLAN_AFFILIATION"],
+          [`affiliation-${ownerUri}`, "TEMPLATE_OWNER"],
+        ]);
+        expect(result[0].items.map((i: any) => i.guidanceText)).toEqual(["NIH tag guidance"]);
+      });
+
+      it("shows both the customizer's and the plan's org's tabs when they differ", async () => {
+        const plan = { ...customizedPlan, affiliationId: planOrgUri };
+        mockPlanFindById.mockResolvedValue(plan);
+        mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+
+        const result = await guidanceService.getGuidanceSourcesForPlan(viewerContext, plan.id, undefined, 10);
+
+        expect(result.map((s: any) => [s.id, s.type])).toEqual([
+          [`affiliation-${customizerUri}`, "TEMPLATE_CUSTOMIZER"],
+          [`affiliation-${planOrgUri}`, "PLAN_AFFILIATION"],
+          [`affiliation-${ownerUri}`, "TEMPLATE_OWNER"],
+        ]);
+      });
+
+      it("shows one tab when the plan's org also customized the template", async () => {
+        const plan = { ...customizedPlan, affiliationId: customizerUri };
+        mockPlanFindById.mockResolvedValue(plan);
+        mockVersionedTemplateCustomizationFindById.mockResolvedValueOnce({ id: 12, affiliationId: customizerUri });
+
+        const result = await guidanceService.getGuidanceSourcesForPlan(viewerContext, plan.id, undefined, 10);
+
+        expect(result.map((s: any) => [s.id, s.type])).toEqual([
+          [`affiliation-${customizerUri}`, "TEMPLATE_CUSTOMIZER"],
+          [`affiliation-${ownerUri}`, "TEMPLATE_OWNER"],
+        ]);
+      });
+
+      it("shows the plan's org, typed by its role, to a user from it without a planGuidance row", async () => {
+        const plan = { ...mockPlan, affiliationId: planOrgUri };
+        mockPlanFindById.mockResolvedValue(plan);
+        const planOrgContext = { ...context, token: { ...context.token, affiliationId: planOrgUri } } as MyContext;
+
+        const result = await guidanceService.getGuidanceSourcesForPlan(planOrgContext, plan.id, undefined, 10);
+
+        expect(result.map((s: any) => [s.id, s.type])).toEqual([
+          [`affiliation-${planOrgUri}`, "PLAN_AFFILIATION"],
+          [`affiliation-${ownerUri}`, "TEMPLATE_OWNER"],
+        ]);
+      });
+    });
+  });
 });
 
 describe("getRelevantGuidanceForPlan", () => {
   beforeEach(async () => {
     context = await buildMockContextWithToken(logger);
     jest.clearAllMocks();
+  });
+
+  it("leaves the template owner out of the selected guidance, so its guidance isn't added twice", async () => {
+    const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan("testing", context, 42, mockTemplate, new Set([{ tagId: 7 }]));
+
+    const [, sql, vals] = mockPlanGuidanceQuery.mock.calls[0];
+    // MySqlModel.query runs the statement as one line, so check it that way
+    const oneLine = sql.split(/\s+/).join(" ");
+    expect(oneLine).not.toContain("--");
+    expect(oneLine).toContain("AND pg.affiliationId NOT IN (?, ?, ?) AND vg.tagId IN (?);");
+    expect(vals).toEqual([
+      mockTemplate.ownerId,
+      "",
+      mockTemplate.ownerId,
+      "",
+      "",
+      "7",
+      "42",
+      context.token.id.toString(),
+      mockTemplate.ownerId,
+      "",
+      "",
+      "7",
+    ]);
+  });
+
+  it("includes the org that customized the template and the plan's org, and leaves them out of the selected guidance", async () => {
+    const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
+    const customizerUri = "https://ror.org/customizer";
+    const planAffiliationUri = "https://ror.org/plan-org";
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan(
+      "testing", context, 42, mockTemplate, new Set([{ tagId: 7 }]), { customizerUri, planAffiliationUri }
+    );
+
+    const [, sql, vals] = mockPlanGuidanceQuery.mock.calls[0];
+    const oneLine = sql.split(/\s+/).join(" ");
+    expect(oneLine).toContain("IF(a.uri = ?, 'TEMPLATE_OWNER', IF(a.uri = ?, 'TEMPLATE_CUSTOMIZER', 'PLAN_AFFILIATION'))");
+    expect(oneLine).toContain("gg.affiliationId IN (?, ?, ?)");
+    // The type IF
+    expect(vals.slice(0, 2)).toEqual([mockTemplate.ownerId, customizerUri]);
+    // The first query's IN
+    expect(vals.slice(2, 5)).toEqual([mockTemplate.ownerId, customizerUri, planAffiliationUri]);
+    // The second query's NOT IN
+    expect(vals.slice(8, 11)).toEqual([mockTemplate.ownerId, customizerUri, planAffiliationUri]);
+  });
+
+  it("doesn't depend on who's viewing: the user's own org is neither added automatically nor typed differently", async () => {
+    const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan(
+      "testing", context, 42, mockTemplate, new Set([{ tagId: 7 }]),
+      { customizerUri: "https://ror.org/customizer", planAffiliationUri: "https://ror.org/plan-org" }
+    );
+
+    const [, sql, vals] = mockPlanGuidanceQuery.mock.calls[0];
+    expect(vals).not.toContain(context.token.affiliationId);
+    expect(sql).not.toContain("USER_AFFILIATION");
+  });
+
+  it("passes '' rather than NULL for a missing owner, customizer or plan org, so selected guidance still loads", async () => {
+    context.token.affiliationId = undefined;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan("testing", context, 42, {} as any, new Set([{ tagId: 7 }]));
+
+    const [, , vals] = mockPlanGuidanceQuery.mock.calls[0];
+    expect(vals.slice(8, 11)).toEqual(["", "", ""]);
+  });
+
+  // A published group keeps its older versions, so every branch reads only the one in use
+  it("reads only the active version of a group the user selected", async () => {
+    const mockTemplate = { ownerId: "https://ror.org/template-owner" } as any;
+    mockPlanGuidanceQuery.mockResolvedValue([]);
+
+    await guidanceService.getRelevantGuidanceForPlan("testing", context, 42, mockTemplate, new Set([{ tagId: 7 }]));
+
+    const sql = mockPlanGuidanceQuery.mock.calls[0][1] as string;
+    const [automatic, userSelected] = sql.split("UNION");
+    expect(automatic).toMatch(/vgg\.active = 1/);
+    expect(userSelected).toContain("'USER_SELECTED' AS type");
+    expect(userSelected).toMatch(/vgg\.active = 1/);
   });
 
   it("groups guidance rows by source and merges same-tag entries", async () => {
@@ -1126,7 +1506,7 @@ describe("getRelevantGuidanceForPlan", () => {
 });
 
 describe("getRelevantGuidanceForVersionedQuestion", () => {
-  it("filters to matching tags, appends question-level guidance, and adds user customization guidance", () => {
+  it("filters to matching tags and adds user customization guidance, leaving the question's own guidance to getPlanSectionsAndQuestions", () => {
     const affiliation = {
       uri: "https://ror.org/user-org",
       displayName: "User Org",
@@ -1186,7 +1566,6 @@ describe("getRelevantGuidanceForVersionedQuestion", () => {
       customizations,
       relevantTags,
       availableGuidance,
-      template,
       question
     );
 
@@ -1198,10 +1577,7 @@ describe("getRelevantGuidanceForVersionedQuestion", () => {
         }),
         expect.objectContaining({
           id: `affiliation-${template.ownerId}`,
-          items: expect.arrayContaining([
-            { id: 10, title: undefined, guidanceText: "Owner tag guidance", sampleText: "Sample text" },
-            { id: null, title: null, guidanceText: "Question guidance" },
-          ]),
+          items: [{ id: 10, title: undefined, guidanceText: "Owner tag guidance", sampleText: "Sample text" }],
         }),
         expect.objectContaining({
           id: `customization-${affiliation.uri}`,
@@ -1209,6 +1585,70 @@ describe("getRelevantGuidanceForVersionedQuestion", () => {
         }),
       ])
     );
+  });
+});
+
+describe("getRelevantGuidanceForVersionedQuestion source type", () => {
+  const customizer = { uri: "https://ror.org/customizer", displayName: "Customizer", name: "Customizer", acronyms: ["CU"] } as any;
+  const question = { id: 55, versionedSectionId: 3 } as any;
+  const customizations = [{ versionedQuestionId: 55, guidanceText: "Custom guidance" }] as any;
+
+  it("defaults the customization source to TEMPLATE_CUSTOMIZER", () => {
+    const result = guidanceService.getRelevantGuidanceForVersionedQuestion(
+      customizer, undefined, customizations, new Set(), [], question
+    );
+    expect(result).toEqual([expect.objectContaining({ id: `customization-${customizer.uri}`, type: "TEMPLATE_CUSTOMIZER" })]);
+  });
+
+  it("uses TEMPLATE_CUSTOMIZER when another org customized the template", () => {
+    const result = guidanceService.getRelevantGuidanceForVersionedQuestion(
+      customizer, undefined, customizations, new Set(), [], question, "TEMPLATE_CUSTOMIZER"
+    );
+    expect(result).toEqual([expect.objectContaining({
+      id: `customization-${customizer.uri}`,
+      type: "TEMPLATE_CUSTOMIZER",
+      orgURI: customizer.uri,
+      label: "Customizer",
+    })]);
+  });
+});
+
+describe("findCustomQuestionTagIds", () => {
+  const relevantTags = new Set([
+    { versionedQuestionId: 1, tagId: 5 },
+    { versionedQuestionId: 1, tagId: 6 },
+    { versionedQuestionId: 2, tagId: 6 },
+    { versionedQuestionId: 3, tagId: 9 },
+    { versionedSectionId: 10, tagId: 7 },
+  ]);
+
+  it("uses the distinct tags of the section's template questions", () => {
+    const result = guidanceService.findCustomQuestionTagIds(relevantTags, 10, [{ id: 1 }, { id: 2 }] as any);
+    expect(result).toEqual([5, 6]);
+  });
+
+  it("falls back to the section's own tags when its questions have none", () => {
+    const result = guidanceService.findCustomQuestionTagIds(relevantTags, 10, [{ id: 4 }] as any);
+    expect(result).toEqual([7]);
+  });
+
+  it("gives a custom section's questions no tags, since their tags can't be set yet", () => {
+    expect(guidanceService.findCustomQuestionTagIds(relevantTags, undefined, [])).toEqual([]);
+  });
+});
+
+describe("filterGuidanceByTags", () => {
+  it("copies each source with only the matching items, leaving the original unchanged", () => {
+    const source = {
+      id: "affiliation-x", type: "USER_SELECTED", label: "X", shortName: "X", orgURI: "x", hasGuidance: true,
+      items: [{ id: 5, guidanceText: "five" }, { id: 6, guidanceText: "six" }],
+    } as any;
+
+    const [copy] = guidanceService.filterGuidanceByTags([source], [6]);
+    copy.items.push({ id: null, guidanceText: "added" });
+
+    expect(copy.items.map((i: any) => i.guidanceText)).toEqual(["six", "added"]);
+    expect(source.items).toHaveLength(2);
   });
 });
 
@@ -1312,7 +1752,8 @@ describe("getAllAvailableGuidanceForVersionedTemplate", () => {
     expect(mockPlanGuidanceQuery).toHaveBeenCalledWith(
       context,
       expect.stringContaining("vg.tagId IN (?,?)"),
-      [versionedTemplate.ownerId, context.token.affiliationId, "7", "9"],
+      // The user's own org isn't treated differently from any other org
+      [versionedTemplate.ownerId, "7", "9"],
       "testing"
     );
     expect(result).toHaveLength(2);

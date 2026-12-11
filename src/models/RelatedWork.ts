@@ -659,12 +659,19 @@ export class RelatedWorkSearchResult extends MySqlModel {
     }
 
     // Fetch query
-    const response: PaginatedQueryResults<RelatedWorkSearchResult> = await RelatedWorkSearchResult.queryWithPagination(
+    const sortField = options.sortField;
+    const selectionSql = `SELECT rw.id, ${sortField} AS sortValue
+      FROM relatedWorks rw
+      LEFT JOIN plans p ON rw.planId = p.id
+      LEFT JOIN workVersions wv ON rw.workVersionId = wv.id
+      LEFT JOIN works w ON wv.workId = w.id
+      WHERE ${whereFilters.join(' AND ')}`;
+    const hydrateSql = `${this.sqlStatement} WHERE rw.id IN (/* PAGE_IDS */)`;
+    const response: PaginatedQueryResults<RelatedWorkSearchResult> = await RelatedWorkSearchResult.queryWithOptimizedPagination(
       context,
-      this.sqlStatement,
-      whereFilters,
-      '',
+      selectionSql,
       values,
+      hydrateSql,
       opts,
       reference,
     );
@@ -828,6 +835,20 @@ export class AcceptedWork extends MySqlModel {
                    INNER JOIN works w ON wv.workId = w.id
                  WHERE rw.status = ? AND rw.planId = ?`;
     const vals: string[] = [RelatedWorkStatus.ACCEPTED, planId.toString()];
+    const result = await AcceptedWork.query(context, sql, vals, reference);
+    return Array.isArray(result) && result.length > 0 ? result.map((work): AcceptedWork => new AcceptedWork(work)) : [];
+  }
+
+  // Find all the AcceptedWorks for the Plans
+  static async findByPlanIds(reference: string, context: MyContext, planIds: number[]): Promise<AcceptedWork[]> {
+    const placeholders = planIds.map(() => '?').join(', ');
+    const sql = `SELECT rw.planId, w.doi, w.id AS workId, wv.id AS workVersionId,
+                   rw.id AS relatedWorkId, rw.relationType, wv.*
+                 FROM relatedWorks rw
+                   INNER JOIN workVersions wv ON rw.workVersionId = wv.id
+                   INNER JOIN works w ON wv.workId = w.id
+                 WHERE rw.status = ? AND rw.planId IN (${placeholders})`;
+    const vals: string[] = [RelatedWorkStatus.ACCEPTED, ...planIds.map(id => id?.toString())];
     const result = await AcceptedWork.query(context, sql, vals, reference);
     return Array.isArray(result) && result.length > 0 ? result.map((work): AcceptedWork => new AcceptedWork(work)) : [];
   }

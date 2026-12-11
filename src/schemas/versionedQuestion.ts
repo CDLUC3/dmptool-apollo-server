@@ -31,8 +31,8 @@ export const typeDefs = gql`
     versionedTemplateId: Int!
     "The unique id of the VersionedSection that the VersionedQuestion belongs to"
     versionedSectionId: Int!
-    "Id of the original question that was versioned"
-    questionId: Int!
+    "Id of the original question that was versioned, or null when that question has since been deleted"
+    questionId: Int
     "The display order of the VersionedQuestion"
     displayOrder: Int
     "The JSON representation of the question type"
@@ -65,6 +65,8 @@ export const typeDefs = gql`
     versionedQuestionConditions: [VersionedQuestionCondition!]
     "Owner affiliation for the question"
     ownerAffiliation: Affiliation
+    "The tags associated with this VersionedQuestion"
+    tags: [Tag]
   }
 
   "A collection of errors related to the VersionedQuestion"
@@ -99,8 +101,8 @@ export const typeDefs = gql`
 
     "The VersionedTemplateCustomization this snapshot belongs to"
     versionedTemplateCustomizationId: Int!
-    "The CustomQuestion this is a snapshot of"
-    customQuestionId: Int!
+    "The CustomQuestion this is a snapshot of, or null when that custom question has since been deleted"
+    customQuestionId: Int
 
     "Whether this question is pinned inside a BASE or CUSTOM section"
     versionedSectionType: String!

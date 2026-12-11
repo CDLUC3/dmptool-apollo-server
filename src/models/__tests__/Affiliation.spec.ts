@@ -151,6 +151,55 @@ describe('findById', () => {
   });
 });
 
+
+describe('findAllParticipating', () => {
+  const originalQuery = Affiliation.query;
+
+  let localQuery;
+  let context;
+  let managed;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+
+    context = await buildMockContextWithToken(logger);
+
+    managed = new Affiliation({
+      id: casual.integer(1, 9),
+      createdById: casual.integer(1, 999),
+      displayName: casual.sentence,
+      displayAbbreviation: casual.word,
+      ownerId: casual.url,
+      managed: 1
+    });
+
+    localQuery = jest.fn();
+    (Affiliation.query as unknown as jest.Mock) = localQuery;
+  });
+
+  afterEach(() => {
+    jest.resetAllMocks();
+    Affiliation.query = originalQuery;
+  });
+
+  it('should return the Affiliation when findAllParticipating gets a result', async () => {
+    localQuery.mockResolvedValueOnce([managed]);
+
+    const result = await Affiliation.findAllParticipating('Test', context);
+    const expectedSql = 'SELECT * FROM affiliations WHERE managed = 1 ORDER BY displayName ASC';
+    expect(localQuery).toHaveBeenCalledTimes(1);
+    expect(localQuery).toHaveBeenLastCalledWith(context, expectedSql, [], 'Test');
+    expect(result).toEqual([managed]);
+  });
+
+  it('should return an empty array when findAllParticipating has no results', async () => {
+    localQuery.mockResolvedValueOnce([]);
+
+    const result = await Affiliation.findAllParticipating('Test', context);
+    expect(result).toEqual([]);
+  });
+});
+
 describe('create', () => {
   const originalInsert = Affiliation.insert;
   const originalFindById = Affiliation.findById;

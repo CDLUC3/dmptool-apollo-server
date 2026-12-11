@@ -3,7 +3,7 @@ import { MySqlModel } from "./MySqlModel.js";
 import { VersionedGuidance } from "./VersionedGuidance.js";
 
 export class VersionedGuidanceGroup extends MySqlModel {
-  public guidanceGroupId: number;
+  public guidanceGroupId: number | null;
   public version?: number;
   public bestPractice: boolean;
   public optionalSubset: boolean;
@@ -114,10 +114,22 @@ export class VersionedGuidanceGroup extends MySqlModel {
     return Array.isArray(results) ? results.map((entry) => new VersionedGuidanceGroup(entry)) : [];
   }
 
-  // Deactivate all versions for a given guidanceGroupId
+  // Deactivate all versions for a given guidanceGroupId. Returns whether the update ran
   static async deactivateAll(reference: string, context: MyContext, guidanceGroupId: number): Promise<boolean> {
     const sql = `UPDATE ${VersionedGuidanceGroup.tableName} SET active = 0 WHERE guidanceGroupId = ?`;
     const result = await VersionedGuidanceGroup.query(context, sql, [guidanceGroupId?.toString()], reference);
-    return result !== null;
+    return VersionedGuidanceGroup.statementRan(result);
+  }
+
+  // Deactivate all versions of the affiliation's guidance groups. Returns whether the update ran
+  static async deactivateByAffiliationId(reference: string, context: MyContext, affiliationId: string): Promise<boolean> {
+    const sql = `
+      UPDATE ${VersionedGuidanceGroup.tableName} vgg
+      INNER JOIN guidanceGroups gg ON vgg.guidanceGroupId = gg.id
+      SET vgg.active = 0
+      WHERE gg.affiliationId = ?
+    `;
+    const result = await VersionedGuidanceGroup.query(context, sql, [affiliationId], reference);
+    return VersionedGuidanceGroup.statementRan(result);
   }
 }

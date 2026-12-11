@@ -125,15 +125,22 @@ export class VersionedTemplateSearchResult {
 
     values.unshift(userAffiliationId);
 
-    const response: PaginatedQueryResults<VersionedTemplateSearchResult> = await VersionedTemplate.queryWithPagination(
+    const sortField = MySqlModel.getSafePaginationSortField(opts, 'vt.modified');
+    const selectionSql = `SELECT DISTINCT vt.id, ${sortField} AS sortValue
+      FROM versionedTemplates vt
+      LEFT JOIN affiliations a ON a.uri = vt.ownerId
+      LEFT JOIN versionedTemplateCustomizations vtc ON vtc.currentVersionedTemplateId = vt.id AND vtc.affiliationId = ? AND vtc.active = 1
+      WHERE ${whereFilters.join(' AND ')}`;
+    const hydrateSql = `${sqlStatement} WHERE vt.id IN (/* PAGE_IDS */)`;
+    const response: PaginatedQueryResults<VersionedTemplateSearchResult> = await VersionedTemplate.queryWithOptimizedPagination(
       context,
-      sqlStatement,
-      whereFilters,
-      '',
+      selectionSql,
       values,
+      hydrateSql,
       opts,
       reference,
-    )
+      [userAffiliationId],
+    );
 
     context.logger.debug(prepareObjectForLogs({ options, response }), reference);
     return response;
@@ -157,6 +164,117 @@ export class VersionedTemplateSearchResult {
     const vals = [affiliationId, TemplateVersionType.PUBLISHED];
     const results = await VersionedTemplate.query(context, sql, vals, reference);
     return Array.isArray(results) ? results.map((entry) => new VersionedTemplateSearchResult(entry)) : [];
+  }
+}
+
+// The fields the Funder Requirements page can sort by
+export const FUNDER_TEMPLATE_SORT_FIELDS = ['vt.name', 'a.displayName', 'vt.modified'];
+
+/**
+ * The public details of a published Template, for the Funder Requirements page. This
+ * page does not require a login, so only return fields that are safe to show to anyone.
+ */
+export class FunderTemplateSearchResult {
+  public id: number;
+  public templateId: number;
+  public name: string;
+  public description?: string;
+  public version: string;
+  public ownerURI: string;
+  public ownerDisplayName: string;
+  public modified: string;
+
+  constructor(options) {
+    this.id = options.id;
+    this.templateId = options.templateId;
+    this.name = options.name;
+    this.description = options.description;
+    this.version = options.version;
+    this.ownerURI = options.ownerURI;
+    this.ownerDisplayName = options.ownerDisplayName;
+    this.modified = options.modified;
+  }
+
+  /**
+   * Search the current published, public Templates that are owned by a funder, plus the
+   * current published default Template if it is public. 
+   *
+   * @param reference The reference string to use for logging
+   * @param context The Apollo context (the caller does not need to be logged in)
+   * @param term Only return Templates whose name or owner's name contains this term (optional)
+   * @param options Pagination options
+   * @returns A paginated list of Templates
+   */
+  static async search(
+    reference: string,
+    context: MyContext,
+    term?: string,
+    options: PaginationOptions = VersionedTemplate.getDefaultPaginationOptions(),
+  ): Promise<PaginatedQueryResults<FunderTemplateSearchResult>> {
+    // These values are enum constants, never user input, so it is safe to put them in the SQL.
+    // Using the enums means a typo is a compile error
+    const whereFilters = [
+      'vt.active = 1',
+      `vt.versionType = '${TemplateVersionType.PUBLISHED}'`,
+      // The default Template must be public too, since anyone can see this page
+      `vt.visibility = '${TemplateVisibility.PUBLIC}'`,
+      '(a.funder = 1 OR vt.isDefault = 1)',
+    ];
+    // Only user input (the search term) goes in values
+    const values: string[] = [];
+
+    const searchTerm = (term ?? '').toLowerCase().trim();
+    if (searchTerm.length > 0) {
+      whereFilters.push('(LOWER(vt.name) LIKE ? OR LOWER(a.searchName) LIKE ?)');
+      values.push(`%${searchTerm}%`, `%${searchTerm}%`);
+    }
+
+    // The sort field is added to the SQL as-is, and anyone can call this query, so only accept
+    // known values. (queryWithOptimizedPagination also checks the field against availableSortFields,
+    // and adds the id as a tie breaker so that rows don't move between pages.)
+    const sortField = FUNDER_TEMPLATE_SORT_FIELDS.includes(options.sortField) ? options.sortField : 'vt.name';
+    const sortDir = options.sortDir?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    const opts = {
+      ...options,
+      sortField,
+      sortDir,
+      availableSortFields: [...FUNDER_TEMPLATE_SORT_FIELDS],
+      cursorField: 'vt.id',
+    } as PaginationOptions;
+
+    // Find the ids of the matching Templates for the requested page, then fetch the public
+    // fields for just those Templates. Every Template has an owner affiliation, and the page
+    // shows its display name, so an inner JOIN leaves out any Template whose owner is missing
+    const selectionSql = [
+      `SELECT vt.id, ${sortField} AS sortValue`,
+      'FROM versionedTemplates vt',
+      'JOIN affiliations a ON a.uri = vt.ownerId',
+      `WHERE ${whereFilters.join(' AND ')}`,
+    ].join(' ');
+    const hydrateSql = [
+      'SELECT vt.id, vt.templateId, vt.name, vt.description, vt.version, vt.modified,',
+      'vt.ownerId AS ownerURI, a.displayName AS ownerDisplayName',
+      'FROM versionedTemplates vt',
+      'JOIN affiliations a ON a.uri = vt.ownerId',
+      'WHERE vt.id IN (/* PAGE_IDS */)',
+    ].join(' ');
+
+    const response: PaginatedQueryResults<FunderTemplateSearchResult> = await VersionedTemplate.queryWithOptimizedPagination(
+      context,
+      selectionSql,
+      values,
+      hydrateSql,
+      opts,
+      reference,
+    );
+
+    context.logger.debug(prepareObjectForLogs({ options, response }), reference);
+    return {
+      ...response,
+      items: Array.isArray(response?.items)
+        ? response.items.map((item) => new FunderTemplateSearchResult(item))
+        : [],
+    };
   }
 }
 
@@ -281,43 +399,29 @@ export class CustomizableTemplateSearchResult {
             CONCAT(u.givenName, ' ', u.surName) AS lastCustomizedByName
           FROM templateCustomizations tc
             LEFT JOIN users u ON u.id = tc.modifiedById
-          WHERE tc.affiliationId = '${userAffiliationId}' AND tc.migrationStatus = 'OK'
+          WHERE tc.affiliationId = ? AND tc.migrationStatus = 'OK'
         ) AS tc_sub ON tc_sub.currentVersionedTemplateId = vt.id
     `;
 
-    const sqlStatement = `
-      SELECT vt.id AS versionedTemplateId, vt.name, vt.version, vt.description,
-             vt.bestPractice, vt.modified AS lastModified,
-             a.uri AS affiliationId, a.name AS affiliationName,
-             tc_sub.templateCustomizationId, tc_sub.status, tc_sub.migrationStatus,
-             tc_sub.isDirty, tc_sub.lastCustomizedById, tc_sub.lastCustomizedByName,
-             tc_sub.lastCustomized
-      ${fromClause}
-    `;
-
-    const response: PaginatedQueryResults<CustomizableTemplateSearchResult> = await VersionedTemplate.queryWithPagination(
+    const sortField = MySqlModel.getSafePaginationSortField(opts, 'tc_sub.lastCustomized');
+    const selectionSql = `SELECT vt.id, ${sortField} AS sortValue ${fromClause} WHERE ${whereFilters.join(' AND ')}`;
+    const hydrateSql = `SELECT vt.id, vt.id AS versionedTemplateId, vt.name, vt.version, vt.description,
+      vt.bestPractice, vt.modified AS lastModified,
+      a.uri AS affiliationId, a.name AS affiliationName,
+      tc_sub.templateCustomizationId, tc_sub.status, tc_sub.migrationStatus,
+      tc_sub.isDirty, tc_sub.lastCustomizedById, tc_sub.lastCustomizedByName,
+      tc_sub.lastCustomized
+      ${fromClause} WHERE vt.id IN (/* PAGE_IDS */)`;
+    const response: PaginatedQueryResults<CustomizableTemplateSearchResult> = await VersionedTemplate.queryWithOptimizedPagination(
       context,
-      sqlStatement,
-      whereFilters,
-      '',
-      values,
+      selectionSql,
+      [userAffiliationId, ...values],
+      hydrateSql,
       opts,
       reference,
-      false
-    )
-    let items = response.items.map(row => new CustomizableTemplateSearchResult(row));
-
-    // Get our own total count because the one in MySQLModel doesn't work for
-    // queries where the last FROM clause is a subquery
-    const countResponse = await VersionedTemplate.query(
-      context,
-      `SELECT COUNT(vt.id) AS count ${fromClause} WHERE ${whereFilters.join(' AND ')}`,
-      values,
-      reference
+      [userAffiliationId],
     );
-    if (Array.isArray(countResponse) && countResponse.length > 0) {
-      response.totalCount = countResponse[0]?.count ?? 0;
-    }
+    let items = response.items.map(row => new CustomizableTemplateSearchResult(row));
 
     if (!isNullOrUndefined(migrationStatus) && migrationStatus === TemplateCustomizationMigrationStatus.ORPHANED) {
       // We now need to do a pass to find any orphaned or stale customizations
@@ -372,7 +476,7 @@ export class CustomizableTemplateSearchResult {
 
 // A Snapshot/Version of a Template
 export class VersionedTemplate extends MySqlModel {
-  public templateId: number;
+  public templateId: number | null;
   public version: string;
   public versionedById: number;
 
@@ -554,10 +658,32 @@ export class VersionedTemplate extends MySqlModel {
     return results.length > 0;
   }
 
-  // Deactivate all versionedTemplates for the given template
-  static async deactivateByTemplateId(reference: string, context: MyContext, templateId: number): Promise<void> {
+  // Check if any plans exist on a versionedTemplate of any template the affiliation owns
+  static async hasAssociatedPlansByOwner(reference: string, context: MyContext, ownerUri: string): Promise<boolean> {
+    const sql = 'SELECT p.id FROM plans AS p ' +
+      'JOIN versionedTemplates AS vt ON p.versionedTemplateId = vt.id ' +
+      'JOIN templates AS t ON vt.templateId = t.id ' +
+      'WHERE t.ownerId = ? LIMIT 1';
+    const results = await VersionedTemplate.query(context, sql, [ownerUri], reference);
+    return Array.isArray(results) && results.length > 0;
+  }
+
+  // Deactivate all versionedTemplates for the given template. Returns whether the update ran
+  static async deactivateByTemplateId(reference: string, context: MyContext, templateId: number): Promise<boolean> {
     const sql = 'UPDATE versionedTemplates SET active = 0 WHERE templateId = ?';
-    await VersionedTemplate.query(context, sql, [templateId.toString()], reference);
+    const result = await VersionedTemplate.query(context, sql, [templateId.toString()], reference);
+    return VersionedTemplate.statementRan(result);
+  }
+
+  // Deactivate all versionedTemplates of the templates the affiliation owns. The owner is read
+  // from the template, as its templates are what the database removes with an affiliation.
+  // Returns whether the update ran
+  static async deactivateByOwner(reference: string, context: MyContext, ownerUri: string): Promise<boolean> {
+    const sql = 'UPDATE versionedTemplates AS vt ' +
+      'JOIN templates AS t ON vt.templateId = t.id ' +
+      'SET vt.active = 0 WHERE t.ownerId = ?';
+    const result = await VersionedTemplate.query(context, sql, [ownerUri], reference);
+    return VersionedTemplate.statementRan(result);
   }
 
   // Fetch the latest version of the default best practice template

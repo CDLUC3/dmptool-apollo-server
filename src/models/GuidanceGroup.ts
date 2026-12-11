@@ -1,6 +1,7 @@
 import { MyContext } from "../context.js";
 import { MySqlModel } from "./MySqlModel.js";
 import { Guidance } from "./Guidance.js";
+import { VersionedGuidanceGroup } from "./VersionedGuidanceGroup.js";
 
 export class GuidanceGroup extends MySqlModel {
   public affiliationId: string;
@@ -90,6 +91,11 @@ export class GuidanceGroup extends MySqlModel {
     if (this.id) {
       // First get the guidance group to be deleted so we can return this info to the user
       const deletedGuidanceGroup = await GuidanceGroup.findById('GuidanceGroup.delete', context, this.id);
+
+      // The published copies are kept, so take them out of use first
+      if (!(await VersionedGuidanceGroup.deactivateAll('GuidanceGroup.delete', context, this.id))) {
+        return null;
+      }
 
       const successfullyDeleted = await GuidanceGroup.delete(context, GuidanceGroup.tableName, this.id, 'GuidanceGroup.delete');
       if (successfullyDeleted) {

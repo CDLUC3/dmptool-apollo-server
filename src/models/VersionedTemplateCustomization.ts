@@ -12,7 +12,8 @@ export class VersionedTemplateCustomization extends MySqlModel {
   // Pointer to the affiliation that owns this customization
   public affiliationId: string;
   // Pointer to the base customization object
-  public templateCustomizationId: number;
+  // Empty once the customization this was published from is deleted
+  public templateCustomizationId: number | null;
   // Pointer to the published version template that this object tracks
   public currentVersionedTemplateId: number;
   // Whether this version is currently published
@@ -143,17 +144,68 @@ export class VersionedTemplateCustomization extends MySqlModel {
     reference: string,
     context: MyContext
   ): Promise<boolean> {
+    return await VersionedTemplateCustomization.deactivateAll(
+      reference,
+      context,
+      this.templateCustomizationId,
+      this.id
+    );
+  }
+
+  /**
+   * Take the versions of a customization out of use: all of them when the customization is
+   * deleted (its versions are kept), or all but the new one when it is published.
+   *
+   * @param reference The reference to use for logging errors.
+   * @param context The Apollo context.
+   * @param templateCustomizationId The customization whose versions to take out of use.
+   * @param exceptVersionId A version to leave as it is.
+   * @returns Whether the update ran.
+   */
+  static async deactivateAll(
+    reference: string,
+    context: MyContext,
+    templateCustomizationId: number,
+    exceptVersionId?: number
+  ): Promise<boolean> {
+    const values = [templateCustomizationId?.toString()];
+    let exceptClause = '';
+    if (!isNullOrUndefined(exceptVersionId)) {
+      exceptClause = ' AND id != ?';
+      values.push(exceptVersionId.toString());
+    }
     const results = await VersionedTemplateCustomization.query(
       context,
       `UPDATE ${VersionedTemplateCustomization.tableName} SET active = 0
-        WHERE id != ? AND templateCustomizationId = ?`,
-      [
-        this.id.toString(),
-        this.templateCustomizationId.toString()
-      ],
+        WHERE templateCustomizationId = ?${exceptClause}`,
+      values,
       reference
     );
-    return !!results;
+    return VersionedTemplateCustomization.statementRan(results);
+  }
+
+  /**
+   * Whether any plan is written on a published version of the customization.
+   *
+   * @param reference The reference to use for logging errors.
+   * @param context The Apollo context.
+   * @param templateCustomizationId The customization to look for plans on.
+   * @returns boolean.
+   */
+  static async hasAssociatedPlans(
+    reference: string,
+    context: MyContext,
+    templateCustomizationId: number
+  ): Promise<boolean> {
+    const results = await VersionedTemplateCustomization.query(
+      context,
+      `SELECT p.id FROM plans AS p
+         JOIN ${VersionedTemplateCustomization.tableName} AS vtc ON p.versionedTemplateCustomizationId = vtc.id
+        WHERE vtc.templateCustomizationId = ? LIMIT 1`,
+      [templateCustomizationId?.toString()],
+      reference
+    );
+    return Array.isArray(results) && results.length > 0;
   }
 
   /**

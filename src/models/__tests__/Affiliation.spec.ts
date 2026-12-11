@@ -14,6 +14,8 @@ jest.unstable_mockModule('../../context.js', () => ({
 // Dynamic imports AFTER all mocks are registered
 const { Affiliation, AffiliationSearch, PopularFunder } = await import('../Affiliation.js');
 const { buildMockContextWithToken } = await import('../../__mocks__/context.js');
+const { VersionedTemplate } = await import('../VersionedTemplate.js');
+const { VersionedGuidanceGroup } = await import('../VersionedGuidanceGroup.js');
 const { DMPHubConfig } = await import('../../config/dmpHubConfig.js');
 const { generalConfig } = await import('../../config/generalConfig.js');
 const { logger } = await import('../../logger.js');
@@ -295,12 +297,20 @@ describe('update', () => {
 describe('delete', () => {
   const originalDelete = Affiliation.delete;
   let deleteQuery;
+  let hasPlans;
+  let deactivateTemplates;
+  let deactivateGuidance;
   let affiliation;
 
   beforeEach(async () => {
-    jest.resetAllMocks();
+    jest.restoreAllMocks();
 
     context = await buildMockContextWithToken(logger);
+    // No plans on its templates, and its versions can be taken out of use, unless a test says
+    // otherwise
+    hasPlans = jest.spyOn(VersionedTemplate, 'hasAssociatedPlansByOwner').mockResolvedValue(false);
+    deactivateTemplates = jest.spyOn(VersionedTemplate, 'deactivateByOwner').mockResolvedValue(true);
+    deactivateGuidance = jest.spyOn(VersionedGuidanceGroup, 'deactivateByAffiliationId').mockResolvedValue(true);
 
     affiliation = new Affiliation({
       id: casual.integer(1, 99),
@@ -309,18 +319,66 @@ describe('delete', () => {
       ownerId: casual.url,
       name: casual.sentence,
     });
-    deleteQuery = jest.fn<() => Promise<InstanceType<typeof Affiliation> | null>>().mockResolvedValue(affiliation);
+    deleteQuery = jest.fn<() => Promise<boolean>>().mockResolvedValue(true);
     (Affiliation.delete as unknown as jest.Mock) = deleteQuery;
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
+    jest.restoreAllMocks();
     Affiliation.delete = originalDelete;
   });
 
   it('should return Affiliation if there is uri data', async () => {
     const result = await affiliation.delete(context);
+    expect(result).toBe(affiliation);
     expect(Object.keys(result.errors).length).toBe(0);
+  });
+
+  // Deleting it deletes its templates, and plans keep the published version they were written on
+  it('should refuse to delete an affiliation whose templates plans are written on', async () => {
+    hasPlans.mockResolvedValue(true);
+
+    const result = await affiliation.delete(context);
+
+    expect(hasPlans).toHaveBeenCalledWith('Affiliation.delete', context, 'http://test.com');
+    // The versions those plans use stay in use
+    expect(deactivateTemplates).not.toHaveBeenCalled();
+    expect(deactivateGuidance).not.toHaveBeenCalled();
+    expect(deleteQuery).not.toHaveBeenCalled();
+    expect(result.errors.general).toBe('Affiliation has templates that plans use');
+  });
+
+  // Its templates and guidance are deleted with it, and their published versions are kept
+  it('should take its published templates and guidance out of use before it is deleted', async () => {
+    await affiliation.delete(context);
+
+    expect(deactivateTemplates).toHaveBeenCalledWith('Affiliation.delete', context, 'http://test.com');
+    expect(deactivateGuidance).toHaveBeenCalledWith('Affiliation.delete', context, 'http://test.com');
+    expect(deactivateTemplates.mock.invocationCallOrder[0]).toBeLessThan(deleteQuery.mock.invocationCallOrder[0]);
+    expect(deactivateGuidance.mock.invocationCallOrder[0]).toBeLessThan(deleteQuery.mock.invocationCallOrder[0]);
+    // The caller decides whether this runs in a transaction
+    expect(context.dataSources.sqlDataSource.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('should throw and not delete when its versions can\'t be taken out of use', async () => {
+    deactivateGuidance.mockResolvedValue(false);
+
+    await expect(affiliation.delete(context)).rejects.toThrow('Affiliation was not deleted');
+    expect(deleteQuery).not.toHaveBeenCalled();
+  });
+
+  it('should stop at the first step that fails', async () => {
+    deactivateTemplates.mockResolvedValue(false);
+
+    await expect(affiliation.delete(context)).rejects.toThrow('Affiliation was not deleted');
+    expect(deactivateGuidance).not.toHaveBeenCalled();
+    expect(deleteQuery).not.toHaveBeenCalled();
+  });
+
+  it('should throw when the delete fails', async () => {
+    deleteQuery.mockResolvedValue(false);
+
+    await expect(affiliation.delete(context)).rejects.toThrow('Affiliation was not deleted');
   });
 
   it('should return null if there is no uri data', async () => {
@@ -484,7 +542,7 @@ describe('search', () => {
     jest.resetAllMocks();
 
     localQuery = jest.fn();
-    (Affiliation.queryWithPagination as unknown as jest.Mock) = localQuery;
+    (Affiliation.queryWithOptimizedPagination as unknown as jest.Mock) = localQuery;
 
     context = await buildMockContextWithToken(logger);
 
@@ -520,7 +578,14 @@ describe('search', () => {
       availableSortFields: sortFields,
     };
     expect(localQuery).toHaveBeenCalledTimes(1);
-    expect(localQuery).toHaveBeenLastCalledWith(context, sql, whereFilters, '', vals, opts, 'Test');
+    const [callContext, selectionSql, selectionValues, hydrationSql, actualOptions] = localQuery.mock.calls[0];
+    expect(callContext).toBe(context);
+    expect(sql).toContain('FROM affiliations a');
+    expect(selectionSql).toContain('FROM affiliations a');
+    expect(whereFilters.every((filter: string) => selectionSql.includes(filter))).toBe(true);
+    expect(selectionValues).toEqual(vals);
+    expect(hydrationSql).toContain('a.id IN (/* PAGE_IDS */)');
+    expect(actualOptions).toMatchObject(opts);
     expect(result).toEqual([affiliationSearch]);
   });
 
@@ -542,7 +607,14 @@ describe('search', () => {
       availableSortFields: sortFields,
     };
     expect(localQuery).toHaveBeenCalledTimes(1);
-    expect(localQuery).toHaveBeenLastCalledWith(context, sql, whereFilters, '', vals, opts, 'Test');
+    const [callContext, selectionSql, selectionValues, hydrationSql, actualOptions] = localQuery.mock.calls[0];
+    expect(callContext).toBe(context);
+    expect(sql).toContain('FROM affiliations a');
+    expect(selectionSql).toContain('FROM affiliations a');
+    expect(whereFilters.every((filter: string) => selectionSql.includes(filter))).toBe(true);
+    expect(selectionValues).toEqual(vals);
+    expect(hydrationSql).toContain('a.id IN (/* PAGE_IDS */)');
+    expect(actualOptions).toMatchObject(opts);
     expect(result).toEqual([affiliationSearch]);
   });
 
@@ -643,7 +715,7 @@ describe('searchManagedWithPublishedGuidance', () => {
     jest.resetAllMocks();
 
     localQueryWithPagination = jest.fn();
-    (Affiliation.queryWithPagination as jest.Mock) = localQueryWithPagination;
+    (Affiliation.queryWithOptimizedPagination as jest.Mock) = localQueryWithPagination;
 
     context = await buildMockContextWithToken(logger);
 
@@ -656,7 +728,7 @@ describe('searchManagedWithPublishedGuidance', () => {
     });
   });
 
-  it('should call queryWithPagination with correct params and return paginated results', async () => {
+  it('should call optimized pagination with correct params and return paginated results', async () => {
     const name = 'Virginia';
     const affiliationUris = ['https://ror.org/01234', 'https://ror.org/56789'];
     const options = { sortField: undefined, sortDir: undefined, type: PaginationType.OFFSET };
@@ -688,15 +760,16 @@ describe('searchManagedWithPublishedGuidance', () => {
     const expectedVals = [...affiliationUris, `%${name.toLowerCase().trim()}%`];
 
     expect(localQueryWithPagination).toHaveBeenCalledTimes(1);
-    expect(localQueryWithPagination).toHaveBeenLastCalledWith(
-      context,
-      expectedSql,
-      expectedWhere,
-      expectedGroupBy,
-      expectedVals,
-      expectedOpts,
-      'TestRef'
-    );
+    const [callContext, selectionSql, selectionValues, hydrationSql, actualOptions, reference] = localQueryWithPagination.mock.calls[0];
+    expect(callContext).toBe(context);
+    expect(expectedSql).toContain('FROM affiliations a');
+    expect(selectionSql).toContain('FROM affiliations a');
+    expect(expectedWhere.every((filter: string) => selectionSql.includes(filter))).toBe(true);
+    expect(selectionValues).toEqual(expectedVals);
+    expect(hydrationSql).toContain('a.id IN (/* PAGE_IDS */)');
+    expect(actualOptions).toMatchObject(expectedOpts);
+    expect(reference).toBe('TestRef');
+    expect(expectedGroupBy).toBe('');
     expect(result).toEqual({ results: [affiliationSearch], totalCount: 1 });
   });
 
@@ -711,22 +784,16 @@ describe('searchManagedWithPublishedGuidance', () => {
       { type: PaginationType.OFFSET }
     );
 
-    expect(localQueryWithPagination).toHaveBeenCalledWith(
-      context,
-      'SELECT a.* FROM affiliations a',
-      [
-        'a.active = 1',
-        'a.managed = 1',
-      ],
-      '',
-      [],
-      expect.any(Object),
-      'TestRef'
-    );
+    const [, selectionSql, selectionValues, hydrationSql] = localQueryWithPagination.mock.calls[0];
+    expect(selectionSql).toContain('FROM affiliations a');
+    expect(selectionSql).toContain('a.active = 1');
+    expect(selectionSql).toContain('a.managed = 1');
+    expect(selectionValues).toEqual([]);
+    expect(hydrationSql).toContain('a.id IN (/* PAGE_IDS */)');
     expect(result).toEqual({ results: [], totalCount: 0 });
   });
 
-  it('should propagate errors from queryWithPagination', async () => {
+  it('should propagate errors from optimized pagination', async () => {
     localQueryWithPagination.mockRejectedValueOnce(new Error('Query failed'));
     await expect(
       AffiliationSearch.searchManagedWithPublishedGuidance('TestRef', context, 'foo', undefined, { type: PaginationType.OFFSET })

@@ -3,6 +3,7 @@ import {
   formatORCID,
   getCurrentDate,
   isNullOrUndefined,
+  buildSearchTermFilter,
 } from '../utils/helpers.js';
 import { prepareObjectForLogs } from '../logger.js';
 import { MySqlModel } from './MySqlModel.js';
@@ -136,11 +137,22 @@ export class User extends MySqlModel {
   }
 
   // Find the User by their email address
+  // Only a primary or confirmed email identifies its owner. Unconfirmed aliases are ignored so that
+  // adding someone else's address to your account does not give you their collaboration invitations.
   static async findByEmail(reference: string, context: MyContext, email: string): Promise<User | null> {
     const emails = await UserEmail.findByEmail(reference, context, email);
-    if (!emails || emails.length === 0) return null;
+    const owner = emails?.find((entry) => Boolean(entry.isPrimary) || Boolean(entry.isConfirmed));
+    if (!owner) return null;
 
-    return await User.findById(reference, context, emails[0].userId);
+    return await User.findById(reference, context, owner.userId);
+  }
+
+  // Find the User by their service account id (REST API clientId)
+  static async findByServiceAccountId(reference: string, context: MyContext, clientId: string): Promise<User | null> {
+    const sql = 'SELECT u.* FROM users u JOIN oauthClients oa ON u.id = oa.userId  ' +
+      'WHERE oa.clientId = ? AND u.active = 1 AND u.locked = 0 AND u.isServiceAccount = 1 AND oa.active = 1';
+    const results = await User.query(context, sql, [clientId], reference);
+    return Array.isArray(results) && results.length > 0 ? new User(results[0]) : null;
   }
 
   // Return all the Users associated with the specified affiliationId that match the search term
@@ -162,21 +174,13 @@ export class User extends MySqlModel {
       values.push(role);
     }
     // Handle the incoming search term
-    const searchTerm = (term ?? '').toLowerCase().trim();
-    if (!isNullOrUndefined(searchTerm)) {
-      whereFilters.push(`(
-        (LOWER(u.givenName) LIKE ? OR
-        LOWER(u.surName) LIKE ? OR
-        LOWER(ue.email) LIKE ? OR
-        LOWER(u.orcid) LIKE ?))`);
-      values.push(`%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`);
+    // Every word in the term must match one of the fields (so "Jane Smith" matches givenName + surName).
+    // An empty term adds no filter, so all of the affiliation's users are returned
+    const termFilter = buildSearchTermFilter(term, ['u.givenName', 'u.surName', 'ue.email', 'u.orcid']);
+    if (termFilter) {
+      whereFilters.push(termFilter.clause);
+      values.push(...termFilter.values);
     }
-
-    // Join users with user_emails
-    const sqlStatement = `
-    SELECT u.* FROM users u
-    LEFT JOIN userEmails ue ON u.id = ue.userId AND ue.isPrimary = 1
-  `;
 
     // Determine the type of pagination being used
     let opts;
@@ -201,12 +205,21 @@ export class User extends MySqlModel {
     // Specify the field we want to use for the count
     opts.countField = 'u.id';
 
-    const response: PaginatedQueryResults<User> = await User.queryWithPagination(
+    const sortField = MySqlModel.getSafePaginationSortField(opts, 'u.created');
+    const selectionSql = `
+      SELECT DISTINCT u.id, ${sortField} AS sortValue${options.type === PaginationType.CURSOR ? ', CONCAT(ue.email, u.id) AS cursorId' : ''}
+      FROM users u
+      LEFT JOIN affiliations a ON u.affiliationId = a.uri
+      LEFT JOIN userEmails ue ON u.id = ue.userId AND ue.isPrimary = 1
+      WHERE ${whereFilters.join(' AND ')}
+    `;
+    const hydrateSql = 'SELECT u.* FROM users u WHERE u.id IN (/* PAGE_IDS */)';
+
+    const response: PaginatedQueryResults<User> = await User.queryWithOptimizedPagination(
       context,
-      sqlStatement,
-      whereFilters,
-      '',
+      selectionSql,
       values,
+      hydrateSql,
       opts,
       reference,
     );
@@ -230,15 +243,12 @@ export class User extends MySqlModel {
     whereFilters.push('u.isArchived = 0');
 
     // Handle the incoming search term
-    const searchTerm = (term ?? '').toLowerCase().trim();
-    if (!isNullOrUndefined(searchTerm)) {
-      whereFilters.push(`(
-        LOWER(u.givenName) LIKE ? OR
-        LOWER(u.surName) LIKE ? OR
-        LOWER(ue.email) LIKE ? OR
-        LOWER(u.orcid) LIKE ? OR
-        LOWER(a.searchName) LIKE ?)`);
-      values.push(`%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`);
+    // Every word in the term must match one of the fields (so "Jane Smith" matches givenName + surName).
+    // An empty term adds no filter, so all users are returned
+    const termFilter = buildSearchTermFilter(term, ['u.givenName', 'u.surName', 'ue.email', 'u.orcid', 'a.searchName']);
+    if (termFilter) {
+      whereFilters.push(termFilter.clause);
+      values.push(...termFilter.values);
     }
 
     // Add role filter if provided
@@ -253,45 +263,43 @@ export class User extends MySqlModel {
       values.push(affiliationId);
     }
 
-    // Determine the type of pagination being used
-    let opts;
-    if (options.type === PaginationType.OFFSET) {
-      opts = {
-        ...options,
-        // Specify the fields available for sorting
-        availableSortFields: ['u.surName', 'u.givenName', 'u.created', 'ue.email', 'u.orcid', 'u.role', 'u.active', 'u.last_sign_in', 'a.name'],
-      } as PaginationOptionsForOffsets;
-    } else {
-      opts = {
-        ...options,
-        // Specify the field we want to use for the cursor (should typically match the sort field)
-        cursorField: 'CONCAT(ue.email, u.id)',
-      } as PaginationOptionsForCursors;
-    }
+    const availableSortFields = ['u.surName', 'u.givenName', 'u.created', 'ue.email', 'u.orcid', 'u.role', 'u.active', 'u.last_sign_in', 'a.name'];
+    const requestedSort = options.sortField && availableSortFields.includes(options.sortField)
+      ? options.sortField
+      : 'u.created';
+    const sortDir = options.sortDir?.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+    const opts: PaginationOptions = {
+      ...options,
+      sortField: requestedSort,
+      sortDir,
+      ...(options.type === PaginationType.OFFSET
+        ? { availableSortFields }
+        : { cursorField: 'CONCAT(ue.email, u.id)' }),
+    };
 
-    // Set the default sort field and order if none was provided
-    if (isNullOrUndefined(opts.sortField)) opts.sortField = 'u.created';
-    if (isNullOrUndefined(opts.sortDir)) opts.sortDir = 'DESC';
+    const selectionSql = `
+      SELECT DISTINCT u.id, ${requestedSort} AS sortValue${options.type === PaginationType.CURSOR ? ', CONCAT(ue.email, u.id) AS cursorId' : ''}
+      FROM users u
+      LEFT JOIN affiliations a ON u.affiliationId = a.uri
+      LEFT JOIN userEmails ue ON u.id = ue.userId AND ue.isPrimary = 1
+      WHERE ${whereFilters.join(' AND ')}
+    `;
+    const hydrateSql = `
+      SELECT u.*, a.name, a.uri
+      FROM users u
+      LEFT JOIN affiliations a ON u.affiliationId = a.uri
+      LEFT JOIN userEmails ue ON u.id = ue.userId AND ue.isPrimary = 1
+      WHERE u.id IN (/* PAGE_IDS */)
+    `;
 
-    // Specify the field we want to use for the count
-    opts.countField = 'u.id';
-
-    // Join users with user_emails
-    const sqlStatement = `
-    SELECT u.*, a.name, a.uri FROM users u
-                      LEFT JOIN affiliations a ON u.affiliationId = a.uri
-                      LEFT JOIN userEmails ue ON u.id = ue.userId AND ue.isPrimary = 1
-  `;
-
-    const response: PaginatedQueryResults<User> = await User.queryWithPagination(
+    const response: PaginatedQueryResults<User> = await User.queryWithOptimizedPagination(
       context,
-      sqlStatement,
-      whereFilters,
-      '',
+      selectionSql,
       values,
+      hydrateSql,
       opts,
       reference,
-    )
+    );
 
     context.logger.debug(prepareObjectForLogs({ options, response }), reference);
     return response;

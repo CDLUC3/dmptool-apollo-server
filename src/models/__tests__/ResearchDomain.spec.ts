@@ -106,7 +106,7 @@ describe('findBy Queries', () => {
     (ResearchDomain.query as jest.Mock) = localQuery;
 
     localPaginationQuery = jest.fn();
-    (ResearchDomain.queryWithPagination as jest.Mock) = localPaginationQuery;
+    (ResearchDomain.queryWithOptimizedPagination as jest.Mock) = localPaginationQuery;
 
     context = await buildMockContextWithToken(logger);
 
@@ -142,7 +142,14 @@ describe('findBy Queries', () => {
       availableSortFields: sortFields,
     };
     expect(localPaginationQuery).toHaveBeenCalledTimes(1);
-    expect(localPaginationQuery).toHaveBeenLastCalledWith(context, sql, whereFilters, '', vals, opts, 'testing');
+    const [callContext, selectionSql, selectionValues, hydrationSql, actualOptions] = localPaginationQuery.mock.calls[0];
+    expect(callContext).toBe(context);
+    expect(sql).toContain('FROM researchDomains rd');
+    expect(selectionSql).toContain('FROM researchDomains rd');
+    expect(whereFilters.every((filter: string) => selectionSql.includes(filter))).toBe(true);
+    expect(selectionValues).toEqual(vals);
+    expect(hydrationSql).toContain('rd.id IN (/* PAGE_IDS */)');
+    expect(actualOptions).toMatchObject(opts);
     expect(result).toEqual([domain]);
   });
 
@@ -185,6 +192,26 @@ describe('findBy Queries', () => {
     const uri = casual.url;
     const result = await ResearchDomain.findByURI('testing', context, uri);
     expect(result).toEqual(null);
+  });
+
+  it('findByURIs should query all URIs and return the matching domains', async () => {
+    localQuery.mockResolvedValueOnce([domain]);
+    const uris = [casual.url, casual.url];
+
+    const result = await ResearchDomain.findByURIs('testing', context, uris);
+
+    expect(localQuery).toHaveBeenCalledWith(
+      context,
+      'SELECT * FROM researchDomains WHERE uri IN (?, ?)',
+      uris,
+      'testing',
+    );
+    expect(result).toEqual([domain]);
+  });
+
+  it('findByURIs should return an empty array without querying for no URIs', async () => {
+    await expect(ResearchDomain.findByURIs('testing', context, [])).resolves.toEqual([]);
+    expect(localQuery).not.toHaveBeenCalled();
   });
 
   it('findByName should call query with correct params and return the object', async () => {

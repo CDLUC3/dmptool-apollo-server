@@ -8,16 +8,19 @@ import { VersionedSection } from '../models/VersionedSection.js';
 import { VersionedQuestion } from "../models/VersionedQuestion.js";
 import { User, UserRole } from '../models/User.js';
 import { Tag } from "../models/Tag.js";
+import { TemplateLink } from "../models/TemplateLink.js";
+import { VersionedTemplateLink } from "../models/VersionedTemplateLink.js";
 import { MyContext } from "../context.js";
 import {
   cloneTemplate,
+  cloneTemplateLinks,
   generateTemplateVersion,
   hasPermissionOnTemplate,
   setDefaultTemplate
 } from "../services/templateService.js";
 import { cloneSection } from "../services/sectionService.js";
 import { cloneQuestion } from "../services/questionService.js";
-import { isAdmin, isSuperAdmin } from "../services/authService.js";
+import { authenticatedResolver, isAdmin, isSuperAdmin } from "../services/authService.js";
 import { AuthenticationError, ForbiddenError, InternalServerError, NotFoundError } from "../utils/graphQLErrors.js";
 import { VersionedTemplate, TemplateVersionType } from "../models/VersionedTemplate.js";
 import { prepareObjectForLogs } from "../logger.js";
@@ -84,6 +87,23 @@ export const resolvers: Resolvers = {
         throw InternalServerError();
       }
     },
+
+    // Check whether a Template name is available for the current user's affiliation (user must be an Admin)
+    //    - called by the Template Builder - initial page (Create Template)
+    templateNameAvailable: authenticatedResolver(
+      'templateNameAvailable resolver',
+      UserRole.ADMIN,
+      async (_, { name }, context: MyContext): Promise<boolean> => {
+        if (!name?.trim()) return false;
+
+        const existing = await Template.findByNameAndOwnerId(
+          'templateNameAvailable resolver',
+          context,
+          name,
+        );
+        return !existing;
+      }
+    ),
   },
 
   Mutation: {
@@ -246,6 +266,15 @@ export const resolvers: Resolvers = {
                 }
               }
             }
+
+            // Copy the funder and sample plan links
+            const sourceLinks = adminOwnsTemplate
+              ? await TemplateLink.findByTemplateId(reference, context, sourceTemplateId)
+              : await VersionedTemplateLink.findByVersionedTemplateId(reference, context, copyFromVersionedTemplateId);
+            const allLinksCopied = await cloneTemplateLinks(context, sourceLinks, templateId);
+            if (!allLinksCopied) {
+              newTemplate.addError('general', 'Created Template but unable to copy all links');
+            }
           }
 
           return newTemplate;
@@ -368,9 +397,17 @@ export const resolvers: Resolvers = {
 
                 return updated;
               } else {
-                // No plans associated, safe to delete the template
-                const deleted = await templateInstance.delete(context);
-                if (!deleted) {
+                // No plans associated, safe to delete the template. The delete takes its
+                // published versions out of use first, so it runs in a transaction: if the
+                // delete fails, they stay as they were
+                try {
+                  await context.dataSources.sqlDataSource.withTransaction(context, async () => {
+                    if (!(await templateInstance.delete(context))) {
+                      throw new Error('Template was not deleted');
+                    }
+                  });
+                } catch {
+                  // withTransaction has logged the failure and rolled back
                   templateInstance.addError('general', 'Unable to delete Template');
                 }
                 return templateInstance;

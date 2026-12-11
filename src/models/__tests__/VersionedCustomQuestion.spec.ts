@@ -948,6 +948,7 @@ describe("VersionedCustomQuestion", () => {
       const result = await VersionedCustomQuestion.findByVersionedSectionIdsAndType(
         "test.ref",
         mockContext,
+        100,
         sectionIds,
         "BASE"
       );
@@ -955,9 +956,13 @@ describe("VersionedCustomQuestion", () => {
       expect(mockQuery).toHaveBeenCalledWith(
         mockContext,
         expect.stringContaining("vcq.versionedSectionId IN (?,?)"),
-        ["BASE", "300", "301"],
+        ["100", "BASE", "300", "301"],
         "test.ref"
       );
+      // Only the given customization's questions, not every active customization's
+      const sql = mockQuery.mock.calls[0][1] as string;
+      expect(sql).toContain("vcq.versionedTemplateCustomizationId = ?");
+      expect(sql).not.toContain("vtc.active");
       expect(result[0]).toBeInstanceOf(VersionedCustomQuestion);
       expect(result[0].versionedSectionId).toBe(sectionIds[0]);
     });
@@ -968,7 +973,23 @@ describe("VersionedCustomQuestion", () => {
       const result = await VersionedCustomQuestion.findByVersionedSectionIdsAndType(
         "test.ref",
         mockContext,
+        100,
         [],
+        "BASE"
+      );
+
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(result).toEqual([]);
+    });
+
+    it.each([null, undefined])("should return an empty array without querying when there is no customization (%s)", async (customizationId) => {
+      const mockQuery = jest.spyOn(MySqlModel, "query");
+
+      const result = await VersionedCustomQuestion.findByVersionedSectionIdsAndType(
+        "test.ref",
+        mockContext,
+        customizationId,
+        [300],
         "BASE"
       );
 

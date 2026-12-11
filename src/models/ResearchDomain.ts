@@ -232,14 +232,15 @@ export class ResearchDomain extends MySqlModel {
       opts.cursorField = 'rd.id';
     }
 
-    const sqlStatement = 'SELECT rd.* FROM researchDomains rd';
+    const sortField = MySqlModel.getSafePaginationSortField(opts, 'rd.name');
+    const selectionSql = `SELECT rd.id, ${sortField} AS sortValue FROM researchDomains rd ${whereFilters.length ? `WHERE ${whereFilters.join(' AND ')}` : ''}`;
+    const hydrateSql = 'SELECT rd.* FROM researchDomains rd WHERE rd.id IN (/* PAGE_IDS */)';
 
-    const response: PaginatedQueryResults<ResearchDomain> = await ResearchDomain.queryWithPagination(
+    const response: PaginatedQueryResults<ResearchDomain> = await ResearchDomain.queryWithOptimizedPagination(
       context,
-      sqlStatement,
-      whereFilters,
-      '',
+      selectionSql,
       values,
+      hydrateSql,
       opts,
       reference,
     )
@@ -303,6 +304,14 @@ export class ResearchDomain extends MySqlModel {
     const sql = `SELECT * FROM researchDomains WHERE uri = ?`;
     const results = await ResearchDomain.query(context, sql, [uri], reference);
     return Array.isArray(results) && results.length > 0 ? new ResearchDomain(results[0]) : null;
+  }
+
+  static async findByURIs(reference: string, context: MyContext, uris: string[]): Promise<ResearchDomain[]> {
+    if (!uris || uris.length === 0) return [];
+
+    const sql = `SELECT * FROM researchDomains WHERE uri IN (${uris.map(() => '?').join(', ')})`;
+    const results = await ResearchDomain.query(context, sql, uris, reference);
+    return Array.isArray(results) ? results.map((entry) => new ResearchDomain(entry)) : [];
   }
 
   static async findByName(reference: string, context: MyContext, name: string): Promise<ResearchDomain> {

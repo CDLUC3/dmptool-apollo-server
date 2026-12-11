@@ -21,7 +21,7 @@ import {
   ProjectCollaboratorAccessLevel
 } from "../models/Collaborator.js";
 import { AlternateIdentifier } from "../models/AlternateIdentifier.js";
-import { normaliseDateTime } from "../utils/helpers.js";
+import { normaliseDateTime, stripIdentifierBaseURL } from "../utils/helpers.js";
 import {
   AuthenticationError,
   BadUserInputError,
@@ -30,6 +30,7 @@ import {
   NotFoundError,
 } from "../utils/graphQLErrors.js";
 import {
+  JWTAccessToken,
   PaginationOptions,
   PaginationOptionsForCursors,
   PaginationOptionsForOffsets,
@@ -46,7 +47,11 @@ import {
   PlanVersionSnapshot,
   UpdatePlanInput,
   GuidanceSource,
-  PlanSection
+  PlanSection,
+  PlanSearchOptions,
+  PlanSearchResults,
+  PublicPlanSearchOptions,
+  PublicPlanSearchResults, PublicPlanSearchResult
 } from "../types.js";
 import { prepareObjectForLogs } from "../logger.js";
 import { toErrorMessage } from "@dmptool/utils";
@@ -61,7 +66,8 @@ import {
   handleAsyncUpdates,
   getPlanVersions,
   getPlanVersionSnapshot,
-  getPlanAndCheckAuthorization, getPlanOwnerAffiliation,
+  getPlanAndCheckAuthorization,
+  getPlanOwnerAffiliation,
   getPlanSectionsAndQuestions,
   isPlanReadOnlyForCurrentUser
 } from "../services/planService.js";
@@ -81,9 +87,320 @@ import {
   replaceEntirePlan
 } from "../services/entirePlanService.js";
 import { getAllAvailableGuidanceForVersionedTemplate } from "../services/guidanceService.js";
+import {
+  PlanIndexSearchResponseInterface,
+  searchIndex
+} from "../services/indexDMPService.js";
+import { UserRole as TokenRole } from "../models/User.js";
+import { supportedLanguageMap } from "../models/Language.js";
+import { PublicPlanSearchHydrationResult } from "../types/projects.js";
 
 export const resolvers: Resolvers = {
   Query: {
+    /**
+     * Search for public plans with pagination support
+     *
+     * @param _ Ignored, this is the entrypoint for the Apollo resolver
+     * @param args the search, filter and sort options
+     * @param context The Apollo context
+     * @returns The Plans
+     * @throws BadUserInputError when the search, filter or sort options are invalid
+     * @throws InternalServerError when a fatal error has occurred
+     */
+    publicPlansSearch: async (
+      _: Record<PropertyKey, never>,
+      { options }: { options: PublicPlanSearchOptions },
+      context: MyContext
+    ): Promise<PublicPlanSearchResults> => {
+      const reference = 'Public plan search resolver';
+
+      try {
+        // Validate the pagination options
+        const limit = Number(options.limit ?? 20);
+        const offset = Number(options.offset ?? 0);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+          throw BadUserInputError('Invalid pagination values');
+        }
+
+        // Build the sort order for the search query
+        let sort: Record<string, unknown>[] = [];
+        switch (options.sort) {
+          case 'title':
+          case 'title,asc':
+            sort = [{ 'title.keyword': { order: 'asc' } }];
+            break;
+          case 'created':
+          case 'created,desc':
+            sort = [{ created: { order: 'desc' } }];
+            break;
+          case 'created,asc':
+            sort = [{ created: { order: 'asc' } }];
+            break;
+          case undefined:
+          case 'featured':
+            // Featured plans first, then the newest first (as the Rails public plans page does)
+            sort = [{ featured: { order: 'desc' } }, { created: { order: 'desc' } }];
+            break;
+          default:
+            throw BadUserInputError('Invalid sort value');
+        }
+
+        // Build the filters for the search query
+        const filters: Record<string, unknown>[] = [];
+        filters.push({ term: { visibility: 'PUBLIC' } });
+        if (Array.isArray(options.affiliationIds) && options.affiliationIds.length > 0) {
+          filters.push({ terms: { institution_ids: options.affiliationIds } });
+        }
+        if (Array.isArray(options.funderIds) && options.funderIds.length > 0) {
+          filters.push({ terms: { funder_ids: options.funderIds } });
+        }
+        if (Array.isArray(options.languages) && options.languages.length > 0) {
+          filters.push({ terms: { language: options.languages } });
+        }
+        if (Array.isArray(options.subjects) && options.subjects.length > 0) {
+          // Use the same keyword field that the subjects facet is built from
+          filters.push({ terms: { 'research_domain_id.keyword': options.subjects } });
+        }
+        if (typeof options.query === 'string' && options.query.trim().length > 0) {
+          filters.push({
+            multi_match: {
+              query: options.query.trim(),
+              fields: ['title^3', 'abstract', 'project_title'],
+              type: 'best_fields',
+              minimum_should_match: '75%',
+            }
+          });
+        }
+
+        // Send the query to OpenSearch and return the results
+        const result: PlanIndexSearchResponseInterface = await searchIndex(
+          reference,
+          context,
+          { bool: { filter: filters } },
+          sort,
+          limit,
+          offset
+        );
+
+        const hydratedItems: (PublicPlanSearchResult | null)[] = await Promise.all(result.items.map(async (item) => {
+          const sql = 'SELECT vt.name AS templateTitle, o.displayName AS templateOwnerAffiliationName, ' +
+            'vt.ownerId AS templateOwnerAffiliationURI, u.givenName as ownerGivenName, ' +
+            'u.surName AS ownerSurname, u.orcid AS ownerORCID, a.displayName AS ownerAffiliationName, ' +
+            'p.affiliationId AS ownerAffiliationURI ' +
+            'FROM plans AS p ' +
+            'LEFT JOIN affiliations AS a ON p.affiliationId = a.uri ' +
+            'LEFT JOIN versionedTemplates AS vt ON p.versionedTemplateId = vt.id ' +
+            'LEFT JOIN affiliations AS o ON vt.ownerId = o.uri ' +
+            'LEFT JOIN projectCollaborators AS prjC ON p.projectId = prjC.projectId AND prjC.accessLevel = \'PRIMARY\' ' +
+            'LEFT JOIN users AS u ON prjC.userId = u.id ' +
+            'WHERE p.id = ?';
+          const hydrationResults: PublicPlanSearchHydrationResult[] = await Plan.query(context, sql, [item.plan_id.toString()], reference);
+          if (!Array.isArray(hydrationResults) || hydrationResults.length === 0) {
+            // The index can be behind the database (e.g. the plan was deleted). Leave the plan out rather
+            // than failing the whole search
+            context.logger.warn(
+              { planId: item.plan_id },
+              `${reference}: plan ${item.plan_id} is in the search index but not in the database`
+            );
+            return null;
+          }
+
+          const hydrationResult: PublicPlanSearchHydrationResult = hydrationResults[0];
+          return {
+            projectId: item.project_id,
+            planId: item.plan_id,
+            dmpId: item.registered ? item.dmp_id : null,
+            created: item.created,
+            featured: item.featured,
+            title: item.title || item.project_title,
+            templateTitle: hydrationResult.templateTitle,
+            templateOwnerAffiliationName: hydrationResult.templateOwnerAffiliationName,
+            templateOwnerAffiliationURI: hydrationResult.templateOwnerAffiliationURI,
+            ownerName: [hydrationResult.ownerGivenName, hydrationResult.ownerSurname].filter(Boolean).join(' ') || null,
+            ownerORCID: hydrationResult.ownerORCID,
+            ownerAffiliationName: hydrationResult.ownerAffiliationName,
+            ownerAffiliationURI: hydrationResult.ownerAffiliationURI,
+            language: supportedLanguageMap.get(item.language),
+            languageCode: item.language,
+          };
+        }));
+
+        return {
+          items: hydratedItems.filter((item): item is PublicPlanSearchResult => item !== null),
+          totalCount: result.totalCount,
+          availableSortFields: ['title', 'created', 'featured'],
+          offset,
+          limit,
+          facets: result.facets
+        };
+
+      } catch (err) {
+        if (err instanceof GraphQLError) throw err;
+
+        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
+        throw InternalServerError();
+      }
+    },
+
+    /**
+     * Search for plans based on the provided search, filter and sort options.
+     * (PUBLIC FACING - NO AUTHENTICATION REQUIRED)
+     *
+     * @param _ Ignored, this is the entrypoint for the Apollo resolver
+     * @param args the search, filter and sort options
+     * @param context The Apollo context
+     * @returns The Plans
+     * @throws BadUserInputError when the search, filter or sort options are invalid
+     * @throws InternalServerError when a fatal error has occurred
+     */
+    planSearch: async (_: Record<PropertyKey, never>, { options }: { options: PlanSearchOptions }, context: MyContext): Promise<PlanSearchResults> => {
+      const reference = 'Plan search resolver';
+
+      try {
+        // Validate the pagination options
+        const count = Number(options.count ?? 20);
+        const offset = Number(options.offset ?? 0);
+        if (!Number.isInteger(count) || count < 1 || count > 100 || !Number.isInteger(offset) || offset < 0) {
+          throw BadUserInputError('Invalid pagination values');
+        }
+
+        // Build the filters for the search query
+        const filters: Record<string, unknown>[] = [];
+        const termFields = ['title^3', 'abstract', 'project_title'];
+        const queryTerms = (options.query as string[] | undefined) ?? [];
+        for (const term of queryTerms) {
+          if (term.length > 500) throw BadUserInputError('Search terms must be 500 characters or fewer');
+          if (term.trim()) filters.push({ multi_match: { query: term, fields: termFields, type: 'best_fields' } });
+        }
+
+        // Helper functions to add filters based on the provided options
+        const addTerms = (arg: string, field: string) => {
+          const list = options[arg] as string[] | undefined;
+          if (list?.length) {
+            const items = arg === 'dmpIds'
+              ? list.map((id) => stripIdentifierBaseURL(id).trim())
+              : list;
+            filters.push({ terms: { [field]: items } });
+          }
+        };
+        const addRange = (arg: string, field: string, op: 'gt' | 'lte') => {
+          const value = options[arg] as string | undefined;
+          if (value) {
+            if (Number.isNaN(Date.parse(value))) throw BadUserInputError(`Invalid date: ${arg}`);
+            filters.push({ range: { [field]: { [op]: value } } });
+          }
+        };
+
+        // Add filters based on the provided options
+        addRange('createdAfter', 'created', 'gt');
+        addRange('createdBefore', 'created', 'lte');
+        addRange('modifiedAfter', 'modified', 'gt');
+        addRange('modifiedBefore', 'modified', 'lte');
+        addTerms('alternateIdentifier', 'alternate_identifier_ids');
+        addTerms('contactIds', 'contact_ids');
+        addTerms('languages', 'language');
+        addTerms('contributorIds', 'contributor_ids');
+        addTerms('datasetIds', 'dataset_ids');
+        addTerms('datasetPersonalData', 'personal_data');
+        addTerms('datasetSensitiveData', 'sensitive_data');
+        addTerms('metadataStandardIds', 'metadata_standard_ids');
+        addTerms('distributionFormats', 'output_formats');
+        addTerms('distributionDataAccess', 'data_access');
+        addTerms('hostIds', 'host_ids');
+        addTerms('hostTitles', 'host_names');
+        addTerms('dmpIds', 'dmp_id');
+        addTerms('licenseRefs', 'license_refs');
+        addTerms('affiliationIds', 'affiliation_id');
+        addTerms('funderIds', 'funder_ids');
+        addTerms('grantIds', 'grant_ids');
+        addTerms('fundingStatus', 'funding_status');
+        addTerms('ethicalIssuesExist', 'ethical_issues_exist');
+
+        // Scope the result set according to the requested visibility scope and caller role.
+        const token: JWTAccessToken = context.token;
+        const role: string | undefined = token?.role;
+        const scope = options.scope;
+
+        // Helper to fetch and clean researcher dmpIds
+        async function getResearcherDmpIds(): Promise<string[]> {
+          if (!token?.id) return [];
+
+          const rows = await ProjectCollaborator.query(
+            context,
+            'SELECT DISTINCT p.dmpId ' +
+            'FROM projectCollaborators pc ' +
+            'JOIN projects prj ON pc.projectId = prj.id ' +
+            'JOIN plans p ON prj.id = p.projectId ' +
+            'WHERE pc.userId = ?',
+            [String(token.id)],
+            reference
+          );
+
+          return rows
+            .map((r) => r.dmpId)
+            .filter(Boolean)
+            .map((id) => stripIdentifierBaseURL(id).trim());
+        }
+
+        if (scope?.toLowerCase() === 'public') {
+          filters.push({ term: { visibility: 'PUBLIC' } });
+        } else if (scope?.toLowerCase() === 'private') {
+          if (role === TokenRole.SUPERADMIN) {
+            // Superadmins retain unrestricted access
+          } else if (role === TokenRole.RESEARCHER) {
+            const dmpIds = await getResearcherDmpIds();
+            filters.push(dmpIds.length ? { terms: { dmp_id: dmpIds } } : { match_none: {} });
+          } else if (role === TokenRole.ADMIN && token.affiliationId) {
+            filters.push({ terms: { affiliation_id: [token.affiliationId] } });
+          } else {
+            filters.push({ match_none: {} });
+          }
+        } else if (role !== TokenRole.SUPERADMIN) {
+          // Default behavior when no scope is specified
+          const visibility = [{ term: { visibility: 'PUBLIC' } }];
+
+          if (role === TokenRole.RESEARCHER) {
+            const dmpIds = await getResearcherDmpIds();
+            const shouldFilters = [...visibility, ...(dmpIds.length ? [{ terms: { dmp_id: dmpIds } }] : [])];
+            filters.push({ bool: { should: shouldFilters, minimum_should_match: 1 } });
+          } else if (role === TokenRole.ADMIN && token.affiliationId) {
+            filters.push({ bool: { should: [...visibility, { terms: { affiliation_id: [token.affiliationId] } }], minimum_should_match: 1 } });
+          } else {
+            filters.push({ term: { visibility: 'PUBLIC' } });
+          }
+        }
+        context.logger.debug({ scope, role, filters }, 'Plan search filters');
+
+        // Build the sort order for the search query
+        const sortMap: Record<string, string> = { title: 'title.keyword', created: 'created', modified: 'modified', language: 'language' };
+        const requestedSort = (options.sort as string[] | undefined) ?? ['created,desc'];
+        const sort = requestedSort.map((value) => {
+          const match = /^(title|created|modified|language),(asc|desc)$/.exec(value);
+          if (!match) throw BadUserInputError(`Unsupported sort value: ${value}`);
+          return { [sortMap[match[1]]]: { order: match[2] } };
+        });
+        if (!sort.length) sort.push({ created: { order: 'desc' } });
+        sort.push({ dmp_id: { order: 'asc' } });
+
+        // Perform the search query and return the results
+        const result = await searchIndex(
+          reference,
+          context,
+          { bool: { filter: filters } },
+          sort,
+          count,
+          offset
+        );
+
+        return { items: result.items, totalCount: result.totalCount, offset, count };
+      } catch (err) {
+        if (err instanceof GraphQLError) throw err;
+
+        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
+        throw InternalServerError();
+      }
+    },
+
     /**
      * ADMINS ONLY: Find all the plans for a specified userId, with pagination
      * and optional search term filtering
@@ -907,7 +1224,7 @@ export const resolvers: Resolvers = {
       if (!parent?.id) return null;
       const reference = 'Chained Plan.myAccessLevel';
 
-      const collaborator: ProjectCollaborator | null =  await ProjectCollaborator.findByUserIdAndProjectId(
+      const collaborator: ProjectCollaborator | null = await ProjectCollaborator.findByUserIdAndProjectId(
         reference,
         context,
         context.token?.id,

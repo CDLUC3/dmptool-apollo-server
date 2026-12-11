@@ -5,7 +5,13 @@ type OpenSearchProperties = NonNullable<
 
 // Look up the index type to get the singular MappingProperty schema
 export type MappingProperty = NonNullable<OpenSearchProperties>[string];
-import { OpenSearch, tokenizeText } from "../datasources/openSearch.js";
+import {
+  IndexSearchResponseAggregation,
+  IndexSearchResponseInterface,
+  OpenSearch,
+  tokenizeText
+} from "../datasources/openSearch.js";
+import { generalConfig } from "../config/generalConfig.js";
 import { stripIdentifierBaseURL, validateDate } from "../utils/helpers.js";
 import { Answer } from "../models/Answer.js";
 import { Plan } from "../models/Plan.js";
@@ -26,17 +32,27 @@ import {
   ResearchOutputTableRowAnswerType
 } from "@dmptool/types";
 import { MyContext } from "../context.js";
+import {
+  defaultLanguageId,
+  supportedLanguageMap,
+} from "../models/Language.js";
+import { ResearchDomain } from "../models/ResearchDomain.js";
 
-export const INDEX_NAME = "dmp";
+export const DMP_INDEX_NAME = "dmp";
+export const INDEX_NAME = DMP_INDEX_NAME;
 export const DEFAULT_MAX_RESULTS = 100;
 
 /**
  * OpenSearch Index Definition
  */
-export const PropertyDefinition: Record<string, MappingProperty> = {
+export const PlanIndexPropertyDefinition: Record<string, MappingProperty> = {
   dmp_id: { type: "keyword" },
+  affiliationId: { type: "keyword" },
+  project_id: { type: "keyword" },
+  plan_id: { type: "keyword" },
   title: { type: "text", fields: { keyword: { type: "keyword", ignore_above: 256 } } },
   project_title: { type: "text", fields: { keyword: { type: "keyword", ignore_above: 256 } } },
+  research_domain_id: { type: "keyword", ignore_above: 256 },
   visibility: { type: "keyword" },
   project_start: { type: "date" },
   project_end: { type: "date" },
@@ -54,9 +70,11 @@ export const PropertyDefinition: Record<string, MappingProperty> = {
   opportunity_ids: { type: "keyword" },
   funder_project_ids: { type: "keyword" },
   dataset_ids: { type: "keyword" },
+  host_ids: { type: "keyword" },
+  host_names: { type: "keyword" },
   repository_ids: { type: "keyword" },
   metadata_standard_ids: { type: "keyword" },
-  license_ids: { type: "keyword" },
+  license_refs: { type: "keyword" },
   alternate_identifier_ids: { type: "keyword" },
   related_identifier_ids: { type: "keyword" },
 
@@ -72,6 +90,7 @@ export const PropertyDefinition: Record<string, MappingProperty> = {
   personal_data: { type: "keyword" },
   sensitive_data: { type: "keyword" },
   data_access: { type: "keyword" },
+  ethical_issues_exist: { type: "keyword" },
 
   titles: { type: "keyword" },
   abstract: { type: "text", fields: { keyword: { type: "keyword", ignore_above: 512 } } },
@@ -84,8 +103,19 @@ export const PropertyDefinition: Record<string, MappingProperty> = {
   contributors_display: { type: "object", enabled: false },
   funding_display: { type: "object", enabled: false },
   institutions_display: { type: "object", enabled: false },
+  datasets_display: { type: "object", enabled: false },
   repositories_display: { type: "object", enabled: false },
 };
+
+/**
+ * OpenSearch Aggregation Definition for the Plan Index
+ */
+export const PlanIndexAggregationDefinition = {
+  affiliation_ids: { terms: { field: 'institution_ids', size: 1000 } },
+  funder_ids: { terms: { field: 'funder_ids', size: 1000 } },
+  language: { terms: { field: 'language', size: 1000 } },
+  research_domain_id: { terms: { field: 'research_domain_id.keyword', size: 1000 } }
+}
 
 // --- Interfaces ---
 
@@ -129,6 +159,8 @@ interface DatasetDocumentFragment {
   metadata_standard_ids?: string[];
   repository_ids?: string[];
   repositories_display?: RepositoryDocumentFragment[];
+  license_ref?: string;
+  host_names?: string[];
 }
 
 interface ConversionOutput<T> {
@@ -156,21 +188,50 @@ interface ReconciledFragments {
   institutions: ReconciledFragment<InstitutionDocumentFragment>;
   funding: ReconciledFundingFragment;
   datasets: ReconciledFragment<DatasetDocumentFragment>;
+  contactIds: string[];
+  metadataStandardIds: string[];
+  licenseRefs: string[];
+  hostIds: string[];
+  hostNames: string[];
+  personalData: string[];
+  sensitiveData: string[];
+  ethicalIssuesExist: string;
 }
 
-interface PlanIndexDocumentInterface {
+export interface PlanIndexSearchResponseInterface {
+  totalCount: number;
+  items: PlanIndexDocumentInterface[];
+  facets: {
+    affiliationIds: PlanIndexSearchResultFacet[];
+    funderIds: PlanIndexSearchResultFacet[];
+    languages: PlanIndexSearchResultFacet[];
+    subjects: PlanIndexSearchResultFacet[];
+  }
+}
+
+export interface PlanIndexSearchResultFacet {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface PlanIndexDocumentInterface {
+  cursorId?: number;
   dmp_id: string;
   project_id: number;
   plan_id: number;
+  affiliation_id: string;
   title?: string;
+  language?: string;
   project_title?: string | null;
   visibility: string;
   project_start?: string | null;
   project_end?: string | null;
-  output_formats?: string[]; // We don't capture this info yet, but it's part of the REST API spec
+  output_formats: string[];
   is_test: boolean;
   featured: boolean;
   abstract?: string | null;
+  research_domain_id?: string;
 
   created: string;
   modified: string;
@@ -185,6 +246,15 @@ interface PlanIndexDocumentInterface {
   alternate_identifier_ids: string[];
   repository_ids: string[];
   related_identifier_ids: string[];
+  contact_ids: string[];
+  dataset_ids: string[];
+  metadata_standard_ids: string[];
+  license_refs: string[];
+  host_ids: string[];
+  host_names: string[];
+  personal_data: string[];
+  sensitive_data: string[];
+  ethical_issues_exist: string;
 
   funding_facets: string[];
   institutions_facets: string[];
@@ -204,15 +274,38 @@ interface PlanIndexDocumentInterface {
 /**
  * The associated objects related to a plan and project
  */
-interface AssociatedObjectInterface {
-  alternateIdentifiers: string[];
-  relatedWorks: string[];
+export interface AssociatedObjectInterface {
+  alternateIdentifiersByPlan: Map<number, string[]>;
+  relatedWorksByPlan: Map<number, string[]>;
   answers: Answer[],
   projectMembers: ProjectMember[],
   projectFunding: ProjectFunding[],
   planMembers: PlanMember[],
   planFunding: PlanFunding[],
   affiliations: Map<string, Affiliation>,
+}
+
+/**
+ * A combined Plan and Project response from the database query
+ */
+export interface ProjectPlanResponse {
+  plan_id: number;
+  dmp_id: string;
+  project_id: number;
+  affiliation_id: string;
+  title: string;
+  language_id: string;
+  visibility: PlanVisibility;
+  featured: boolean;
+  registered: string;
+  created: string;
+  modified: string;
+  project_title: string;
+  abstract_text: string;
+  project_start: string;
+  project_end: string;
+  is_test_project: boolean;
+  research_domain_uri: string;
 }
 
 /**
@@ -238,8 +331,8 @@ const getInstitutionNameVariants = (
   const variants = new Set<string>();
 
   if (name) variants.add(name.toLowerCase().trim());
-  acronyms?.forEach((a) => variants.add(a.toLowerCase().trim()));
-  aliases?.forEach((a) => variants.add(a.toLowerCase().trim()));
+  acronyms?.forEach((a) => variants.add(a?.toLowerCase()?.trim()));
+  aliases?.forEach((a) => variants.add(a?.toLowerCase()?.trim()));
   variants.delete("");
 
   return Array.from(variants);
@@ -253,9 +346,9 @@ const getInstitutionNameVariants = (
  * @returns an array of name variations
  */
 const getContributorNameVariants = (givenName?: string, familyName?: string): string[] => {
-  const given = cleanString(givenName).toLowerCase();
-  const family = cleanString(familyName).toLowerCase();
-  const firstInit = given.charAt(0);
+  const given = cleanString(givenName)?.toLowerCase();
+  const family = cleanString(familyName)?.toLowerCase();
+  const firstInit = given?.charAt(0);
 
   const variants = new Set<string>();
 
@@ -313,51 +406,65 @@ export function generateSearchTerms(
  *
  * @param reference a string for logging purposes
  * @param context the Apollo server context
- * @param plan the Plan
- * @returns all of the associated objects for the plan
+ * @param projectIds the array of project ids to fetch associated objects for
+ * @param planIds the array of plan ids to fetch associated objects for
+ * @param planAffiliationIds the array of plan affiliation ids to fetch associated objects for
+ * @returns all of the associated objects for the plans and projects
  */
-const fetchAssociatedObjects = async (
+export const fetchAssociatedObjects = async (
   reference: string,
   context: MyContext,
-  plan: Plan,
+  projectIds: number[],
+  planIds: number[],
+  planAffiliationIds: string[] = [],
 ): Promise<AssociatedObjectInterface> => {
   // Fetch alternate identifiers
-  const alternateIdentifiers: AlternateIdentifier[] = await AlternateIdentifier.findByPlanId(reference, context, plan.id) || [];
-  const alternateIds: string[] = alternateIdentifiers?.map((i: AlternateIdentifier) => {
-    return i.alternateIdentifier;
-  }).filter(Boolean) ?? [];
+  const alternateIdentifiers: AlternateIdentifier[] = await AlternateIdentifier.findByPlanIds(reference, context, planIds) || [];
+  const alternateIdentifiersByPlan = new Map<number, string[]>();
+  for (const identifier of alternateIdentifiers) {
+    if (!identifier.alternateIdentifier) continue;
+    const planIdentifiers = alternateIdentifiersByPlan.get(identifier.planId) ?? [];
+    planIdentifiers.push(identifier.alternateIdentifier);
+    alternateIdentifiersByPlan.set(identifier.planId, planIdentifiers);
+  }
 
   // Fetch the related work DOIs
-  const relatedWorks: AcceptedWork[] = await AcceptedWork.findByPlanId(reference, context, plan.id) || [];
-  const relatedWorkIds: string[] = relatedWorks.map((work: AcceptedWork): string => work.doi) ?? []
+  const relatedWorks: AcceptedWork[] = await AcceptedWork.findByPlanIds(reference, context, planIds) || [];
+  const relatedWorksByPlan = new Map<number, string[]>();
+  for (const work of relatedWorks) {
+    if (!work.doi) continue;
+    const planWorks = relatedWorksByPlan.get(work.planId) ?? [];
+    planWorks.push(work.doi);
+    relatedWorksByPlan.set(work.planId, planWorks);
+  }
 
   // Fetch answers
-  const answers: Answer[] = await Answer.findByPlanId(reference, context, plan.id) || [];
+  const answers: Answer[] = await Answer.findByPlanIds(reference, context, planIds) || [];
 
   // Fetch members and funding
-  const projectMembers: ProjectMember[] = await ProjectMember.findByProjectId(reference, context, plan.projectId) || [];
-  const projectFunding: ProjectFunding[] = await ProjectFunding.findByProjectId(reference, context, plan.projectId) || [];
-  const planMembers: PlanMember[] = await PlanMember.findByPlanId(reference, context, plan.id) || [];
-  const planFunding: PlanFunding[] = await PlanFunding.findByPlanId(reference, context, plan.id) || [];
+  const projectMembers: ProjectMember[] = await ProjectMember.findByProjectIds(reference, context, projectIds) || [];
+  const projectFunding: ProjectFunding[] = await ProjectFunding.findByProjectIds(reference, context, projectIds) || [];
+  const planMembers: PlanMember[] = await PlanMember.findByPlanIds(reference, context, planIds) || [];
+  const planFunding: PlanFunding[] = await PlanFunding.findByPlanIds(reference, context, planIds) || [];
 
   // Build Affiliation Lookup Map from member and funder information
-  const affiliations = new Map<string, Affiliation>();
-  for (const m of projectMembers) {
-    if (m.affiliationId && !affiliations.has(m.affiliationId)) {
-      const affiliation: Affiliation = await Affiliation.findByURI(reference, context, m.affiliationId);
-      affiliations.set(m.affiliationId, affiliation);
-    }
+  const affiliationURIs = new Set<string>(projectMembers.map((m: ProjectMember) => m.affiliationId).filter(Boolean));
+  for (const affiliationId of planAffiliationIds) {
+    if (affiliationId) affiliationURIs.add(affiliationId);
   }
   for (const f of projectFunding) {
-    if (f.affiliationId && !affiliations.has(f.affiliationId)) {
-      const affiliation: Affiliation = await Affiliation.findByURI(reference, context, f.affiliationId);
-      affiliations.set(f.affiliationId, affiliation);
-    }
+    if (f.affiliationId) affiliationURIs.add(f.affiliationId);
+  }
+
+  const affiliationObjs: Affiliation[] = await Affiliation.findByURIs(reference, context, Array.from(affiliationURIs)) || [];
+  const affiliations = new Map<string, Affiliation>();
+  for (const a of affiliationObjs) {
+    if (a?.uri) affiliations.set(a.uri, a);
   }
 
   return {
-    alternateIdentifiers: alternateIds,
-    relatedWorks: relatedWorkIds,
+    alternateIdentifiersByPlan,
+    relatedWorksByPlan,
     answers,
     affiliations,
     projectMembers,
@@ -438,6 +545,7 @@ const convertFunding = (
       name: cleanString(funder.displayName),
       acronym: cleanString(funder.acronyms?.[0]),
       funding_status: funding.status || ProjectFundingStatus.PLANNED,
+      grant_id: funding.grantId,
       funding_project_id: funding.funderProjectNumber,
       opportunity_id: funding.funderOpportunityNumber,
     },
@@ -459,7 +567,7 @@ const convertDataset = (
   for (const column of researchOutputAnswerRow.columns) {
     switch (column.commonStandardId) {
       case 'license_ref':
-        displayObject.license = cleanString((column as ResearchOutputLicenseColumnAnswerType).answer[0].licenseId) || undefined;
+        displayObject.license_ref = cleanString((column as ResearchOutputLicenseColumnAnswerType).answer?.[0]?.licenseId) || undefined;
         break;
       case 'issued':
         displayObject.issued = validateDate(column.answer) ? new Date(column.answer).toISOString() : undefined;
@@ -498,6 +606,11 @@ const convertDataset = (
               };
             })
           : [];
+        displayObject.host_names = Array.isArray(column.answer)
+          ? (column as ResearchOutputRepositoryColumnAnswerType).answer
+            .map((entry) => cleanString(entry.repositoryName))
+            .filter((name): name is string => !!name)
+          : [];
         break;
       default:
         displayObject[column.commonStandardId] = cleanString(column.answer.toString()) || undefined;
@@ -530,15 +643,15 @@ const convertDataset = (
  * @param planFunding the subset of Project funding associated with the Plan
  * @returns the member, institution and funding info
  */
-const reconcileAssociatedObjects = (
+export const reconcileAssociatedObjects = (
   affiliations: Map<string, Affiliation>,
   projectMembers: ProjectMember[],
   projectFunding: ProjectFunding[],
   planAnswers: Answer[],
   planMembers: PlanMember[],
   planFunding: PlanFunding[],
+  planAffiliationId?: string,
 ): ReconciledFragments => {
-  const planMemberIds = new Set(planMembers.map((m: PlanMember) => m.projectMemberId));
   const planFundingIds = new Set(planFunding.map((f: PlanFunding) => f.projectFundingId));
 
   // Single-pass reduction helpers
@@ -554,10 +667,19 @@ const reconcileAssociatedObjects = (
     opportunityIds: [],
     funderProjectIds: [],
   };
+  const contactIds: string[] = [];
+  const metadataStandardIds: string[] = [];
+  const licenseRefs: string[] = [];
+  const hostIds: string[] = [];
+  const hostNames: string[] = [];
+  const personalData = new Set<string>();
+  const sensitiveData = new Set<string>();
+  const planMembersByProjectMemberId = new Map(planMembers.map((member) => [member.projectMemberId, member]));
 
   // Process Members
   for (const member of projectMembers) {
-    if (!planMemberIds.has(member.id)) continue;
+    const planMember = planMembersByProjectMemberId.get(member.id);
+    if (!planMember) continue;
 
     const converted: ConversionOutput<ContributorDocumentFragment> = convertMember(member as ProjectMember);
     if (!converted) continue;
@@ -565,18 +687,37 @@ const reconcileAssociatedObjects = (
     membersResult.ids.push(...converted.ids);
     membersResult.search_terms.push(...converted.search_terms);
     membersResult.displayObjects.push(converted.displayObject);
+    if (planMember.isPrimaryContact) contactIds.push(...converted.ids);
   }
 
-  // Process Affiliations
-  for (const affiliation of affiliations.values()) {
-    const converted: ConversionOutput<InstitutionDocumentFragment> = convertAffiliation(affiliation);
+  // Institution facets include all project members and the plan's owning
+  // affiliation, while excluding unrelated batch affiliations and funders.
+  const planInstitutions = new Map<string, Affiliation>();
+  const institutionIds = new Set<string>();
+  for (const member of projectMembers) {
+    if (!member.affiliationId) continue;
+
+    const institutionId = stripIdentifierBaseURL(member.affiliationId).trim();
+    if (institutionId) institutionIds.add(institutionId);
+    const affiliation = affiliations.get(member.affiliationId);
+    if (affiliation?.uri) planInstitutions.set(affiliation.uri, affiliation);
+  }
+  if (planAffiliationId) {
+    const institutionId = stripIdentifierBaseURL(planAffiliationId).trim();
+    if (institutionId) institutionIds.add(institutionId);
+    const affiliation = affiliations.get(planAffiliationId);
+    if (affiliation?.uri) planInstitutions.set(affiliation.uri, affiliation);
+  }
+  for (const affiliation of planInstitutions.values()) {
+    const converted = convertAffiliation(affiliation);
     if (!converted) continue;
 
-    instResult.ids.push(...converted.ids);
+    for (const id of converted.ids) institutionIds.add(id);
     if (converted.facet_value) instResult.facets.push(converted.facet_value);
     instResult.search_terms.push(...converted.search_terms);
     instResult.displayObjects.push(converted.displayObject);
   }
+  instResult.ids = [...institutionIds];
 
   // Process Funding
   for (const funding of projectFunding) {
@@ -616,14 +757,43 @@ const reconcileAssociatedObjects = (
       if (dataset.facet_value) datasetResult.facets.push(dataset.facet_value);
       datasetResult.search_terms.push(...dataset.search_terms);
       datasetResult.displayObjects.push(dataset.displayObject);
+      if (dataset.displayObject.license_ref) licenseRefs.push(dataset.displayObject.license_ref);
+      metadataStandardIds.push(...(dataset.displayObject.metadata_standard_ids ?? []));
+      hostIds.push(...(dataset.displayObject.repository_ids ?? []));
+      hostNames.push(...(dataset.displayObject.host_names ?? []));
+      for (const flag of dataset.displayObject.data_flags ?? []) {
+        if (!flag) continue;
+
+        const normalized = flag.toLowerCase().replace(/[^a-z]/g, '');
+        const value = normalized.endsWith('yes') ? 'yes' : normalized.endsWith('no') ? 'no' : 'unknown';
+        if (normalized.startsWith('personal')) personalData.add(value);
+        if (normalized.startsWith('sensitive')) sensitiveData.add(value);
+      }
     }
   }
+
+  // Dataset IDs and output formats are not captured in the current answer model.
+  // Ethical issue status follows the dataset personal/sensitive flags.
+  const ethicalIssuesExist = [...personalData, ...sensitiveData].includes('yes')
+    ? 'yes'
+    : personalData.size > 0 && sensitiveData.size > 0 &&
+      [...personalData].every((value) => value === 'no') && [...sensitiveData].every((value) => value === 'no')
+      ? 'no'
+      : 'unknown';
 
   return {
     members: membersResult,
     institutions: instResult,
     funding: fundingResult,
-    datasets: datasetResult
+    datasets: datasetResult,
+    contactIds: [...new Set(contactIds)],
+    metadataStandardIds: [...new Set(metadataStandardIds)],
+    licenseRefs: [...new Set(licenseRefs)],
+    hostIds: [...new Set(hostIds)],
+    hostNames: [...new Set(hostNames)],
+    personalData: [...personalData],
+    sensitiveData: [...sensitiveData],
+    ethicalIssuesExist,
   };
 };
 
@@ -642,9 +812,9 @@ export const getIndexItem = async (
 ): Promise<PlanIndexDocumentInterface | undefined> => {
   const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
 
-  context.logger.debug({ reference, index: INDEX_NAME, dmpId }, "Fetching Plan from index");
+  context.logger.debug({ reference, index: DMP_INDEX_NAME, dmpId }, "Fetching Plan from index");
   const response = await openSearch.getIndexItem<PlanIndexDocumentInterface>(
-    INDEX_NAME,
+    DMP_INDEX_NAME,
     stripIdentifierBaseURL(dmpId)
   );
 
@@ -663,7 +833,8 @@ export const getIndexItem = async (
  * @param query the OpenSearch query
  * @param sort the OpenSearch sort (defaults to an empty array)
  * @param maxResults the total number of results to return (defaults to 100)
- * @returns the index record or undefined if not found
+ * @param offset the offset for pagination (defaults to 0)
+ * @returns the search results including the total count, items, and faceting information
  */
 export const searchIndex = async (
   reference: string,
@@ -671,57 +842,174 @@ export const searchIndex = async (
   query: Record<string, unknown>,
   sort: Record<string, unknown>[] = [],
   maxResults: number = DEFAULT_MAX_RESULTS,
-): Promise<PlanIndexDocumentInterface[]> => {
+  offset = 0
+): Promise<PlanIndexSearchResponseInterface> => {
   const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
-
-  context.logger.debug(
-    { reference, INDEX_NAME, query, sort, maxResults },
-    'Serching Plan index'
-  );
-  const response = await openSearch.search<PlanIndexDocumentInterface>(
-    INDEX_NAME,
-    {
-      size: maxResults,
+  try {
+    context.logger.debug({
       query,
-      sort
+      sort,
+      maxResults,
+      offset
+    }, 'Searching Plan index');
+
+    const response: IndexSearchResponseInterface<PlanIndexDocumentInterface> = await openSearch.search<PlanIndexDocumentInterface>(
+      DMP_INDEX_NAME,
+      {
+        size: maxResults,
+        from: offset,
+        query,
+        sort,
+        aggregations: PlanIndexAggregationDefinition,
+      }
+    );
+
+    if (!response) {
+      throw new Error(`Failed to search index for query: ${JSON.stringify(query)}`);
     }
-  );
 
-  if (!response) {
-    throw new Error(`Failed to search index for query: ${JSON.stringify(query)}`);
+    context.logger.debug({itemCount: response.items.length}, 'Index search results');
+    const items = response.items
+      .filter(item => 'fields' in item)
+      .map(item => item.fields) as PlanIndexDocumentInterface[];
+
+    // Remove the dmpId from any items that are not published/registered
+    for (const item of items) {
+      if (!item.registered) {
+        item.dmp_id = '';
+      }
+    }
+
+    // Build an id to name mapping for the affiliations and funders from the index items
+    const displayNamesMap = new Map<string, string>();
+    for (const item of items) {
+      if (item.institutions_display) {
+        for (const inst of item.institutions_display) {
+          if (inst.id && inst.name) {
+            displayNamesMap.set(inst.id, inst.name);
+          }
+        }
+      }
+      if (item.funding_display) {
+        for (const fund of item.funding_display) {
+          if (fund.id && fund.name) {
+            displayNamesMap.set(fund.id, fund.name);
+          }
+        }
+      }
+    }
+
+    // Convert the response aggregations into a more usable format for the GraphQL response
+    // including lookups of the descriptive names for the affiliations, funders,
+    // languages, and subjects
+    const aggregations: Record<string, IndexSearchResponseAggregation[]> = response.aggregations || {};
+
+    // The facets can include affiliations and funders that aren't on the current page of results (and
+    // so aren't in displayNamesMap), so look up their names. The index stores ROR ids without the ROR
+    // base URL, and any other affiliation URI as-is.
+    const unnamedIds: string[] = [...new Set(
+      [...(aggregations?.affiliationIds || []), ...(aggregations?.funderIds || [])]
+        .map((entry) => String(entry.key))
+        .filter((id) => id && !displayNamesMap.has(id))
+    )];
+    if (unnamedIds.length > 0) {
+      const uris = unnamedIds.map((id) => (/^https?:\/\//i.test(id) ? id : `${generalConfig.rorBaseURL}${id}`));
+      const affiliations: Affiliation[] = await Affiliation.findByURIs(reference, context, uris) ?? [];
+      for (const affiliation of affiliations) {
+        const name = affiliation?.displayName || affiliation?.name;
+        if (affiliation?.uri && name) {
+          displayNamesMap.set(stripIdentifierBaseURL(affiliation.uri).trim(), name);
+        }
+      }
+    }
+
+    const researchDomainIds: string[] = aggregations?.researchDomainId?.map((entry) => String(entry.key)) || [];
+    const researchDomains: ResearchDomain[] = await ResearchDomain.findByURIs(reference, context, researchDomainIds);
+    const researchDomainMap = new Map<string, string>(researchDomains.map((domain) => [domain.uri, domain.name]));
+
+    // Convert the OpenSearch aggregations into facets with descriptive names for the GraphQL response
+    const facets = {
+      affiliationIds: (aggregations?.affiliationIds || []).map((entry) => {
+        const id = String(entry.key);
+        return { id, name: displayNamesMap.get(id) || '', count: entry.docCount };
+      }),
+      funderIds: (aggregations?.funderIds || []).map((entry) => {
+        const id = String(entry.key);
+        return { id, name: displayNamesMap.get(id) || '', count: entry.docCount };
+      }),
+      subjects: (aggregations?.researchDomainId || []).map((entry) => {
+        return { id: String(entry.key), name: researchDomainMap.get(entry.key) || '', count: entry.docCount };
+      }),
+      languages: (aggregations?.language || []).map((entry) => {
+        return {
+          id: String(entry.key),
+          name: supportedLanguageMap.get(String(entry.key)) || '',
+          count: entry.docCount
+        };
+      }),
+    };
+
+    return {
+      items,
+      totalCount: response.total,
+      facets
+    };
+  } catch (error) {
+    context.logger.error({ reference, error, query }, 'Error searching Plan index');
+    throw error;
   }
-
-  return response.total > 0 ? response.items : [];
 };
 
 /**
- * Update the OpenSearch index with the latest information from the project and plan
+ * Generate the index item for a Plan and Project
  *
- * @param reference the string reference for logging
- * @param context the Apollo server context
+ * @param project the research project
  * @param plan the plan
- * @param project the research project (will be fetched if not provided)
+ * @param affiliations the affiliations and funders as a Map
+ * @param projectMembers the project members
+ * @param projectFunding the project funding
+ * @param planMembers the plan members
+ * @param planFunding the plan funding
+ * @param planAnswers the plan answers
+ * @param alternateIdentifierIds the alternate identifiers
+ * @param relatedWorkIds the related works DOIs
+ * @param researchDomainURI the research domain (aka subject) URI (optional)
+ * @returns the index document for the plan
  */
-export const updateIndexItem = async (
-  reference: string,
-  context: MyContext,
-  plan: Plan,
-  project?: Project,
-): Promise<void> => {
-  const dmpId: string = stripIdentifierBaseURL(plan.dmpId).trim();
-  const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
-  // If no project was passed in, look it up
-  if (!project) project = await Project.findById(reference, context, plan.projectId);
-
-  const associatedObjects: AssociatedObjectInterface = await fetchAssociatedObjects(reference, context, plan);
-
-  const { members, institutions, funding, datasets } = reconcileAssociatedObjects(
-    associatedObjects.affiliations,
-    associatedObjects.projectMembers,
-    associatedObjects.projectFunding,
-    associatedObjects.answers,
-    associatedObjects.planMembers,
-    associatedObjects.planFunding
+export const generateIndexItem = (
+  project: Partial<Project>,
+  plan: Partial<Plan>,
+  affiliations: Map<string, Affiliation>,
+  projectMembers: ProjectMember[],
+  projectFunding: ProjectFunding[],
+  planMembers: PlanMember[],
+  planFunding: PlanFunding[],
+  planAnswers: Answer[],
+  alternateIdentifierIds: string[],
+  relatedWorkIds: string[],
+  researchDomainURI?: string
+): PlanIndexDocumentInterface => {
+  const {
+    members,
+    institutions,
+    funding,
+    datasets,
+    contactIds,
+    metadataStandardIds,
+    licenseRefs,
+    hostIds,
+    hostNames,
+    personalData,
+    sensitiveData,
+    ethicalIssuesExist
+  } = reconcileAssociatedObjects(
+    affiliations,
+    projectMembers,
+    projectFunding,
+    planAnswers,
+    planMembers,
+    planFunding,
+    plan.affiliationId,
   );
 
   // Extract all the repository info
@@ -752,13 +1040,16 @@ export const updateIndexItem = async (
     }
   }
 
-  const item: PlanIndexDocumentInterface = {
-    dmp_id: dmpId,
+  return  {
+    dmp_id: stripIdentifierBaseURL(plan.dmpId),
     project_id: project.id,
     plan_id: plan.id,
+    affiliation_id: plan.affiliationId,
     created: new Date(plan.created).toISOString(),
     modified: new Date(plan.modified).toISOString(),
     title: plan.title?.trim().slice(0, 256),
+    language: plan.languageId?.trim() || defaultLanguageId,
+    research_domain_id: researchDomainURI,
 
     project_title: project.title?.trim().slice(0, 256) || undefined,
     abstract: project.abstractText?.trim().slice(0, 512) || undefined,
@@ -770,7 +1061,7 @@ export const updateIndexItem = async (
     is_test: !!project.isTestProject,
     featured: !!plan.featured,
 
-    alternate_identifier_ids: associatedObjects.alternateIdentifiers,
+    alternate_identifier_ids: alternateIdentifierIds ?? [],
     contributor_ids: members.ids,
     institution_ids: institutions.ids,
     funder_ids: funding.ids,
@@ -778,7 +1069,17 @@ export const updateIndexItem = async (
     opportunity_ids: funding.opportunityIds,
     funder_project_ids: funding.funderProjectIds,
     repository_ids: repositoryIds,
-    related_identifier_ids: associatedObjects.relatedWorks,
+    related_identifier_ids: relatedWorkIds ?? [],
+    contact_ids: contactIds,
+    dataset_ids: [],
+    output_formats: [],
+    metadata_standard_ids: metadataStandardIds,
+    license_refs: licenseRefs,
+    host_ids: hostIds,
+    host_names: hostNames,
+    personal_data: personalData,
+    sensitive_data: sensitiveData,
+    ethical_issues_exist: ethicalIssuesExist,
 
     funding_facets: funding.facets,
     institutions_facets: institutions.facets,
@@ -792,11 +1093,61 @@ export const updateIndexItem = async (
     contributors_display: members.displayObjects,
     funding_display: funding.displayObjects,
     institutions_display: institutions.displayObjects,
+    datasets_display: datasets.displayObjects,
   };
+}
+
+/**
+ * Update the OpenSearch index with the latest information from the project and plan
+ *
+ * @param reference the string reference for logging
+ * @param context the Apollo server context
+ * @param plan the plan
+ * @param project the research project (will be fetched if not provided)
+ */
+export const updateIndexItem = async (
+  reference: string,
+  context: MyContext,
+  plan: Plan,
+  project?: Project,
+): Promise<void> => {
+  const dmpId: string = stripIdentifierBaseURL(plan.dmpId).trim();
+  const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
+  // If no project was passed in, look it up
+  if (!project) project = await Project.findById(reference, context, plan.projectId);
+
+  const associatedObjects: AssociatedObjectInterface = await fetchAssociatedObjects(
+    reference,
+    context,
+    [project.id],
+    [plan.id],
+    plan.affiliationId ? [plan.affiliationId] : [],
+  );
+
+  // Fetch the research domain for the project
+  const researchDomain: ResearchDomain | undefined = await ResearchDomain.findById(
+    reference,
+    context,
+    project.researchDomainId
+  );
+
+  const item: PlanIndexDocumentInterface = generateIndexItem(
+    project,
+    plan,
+    associatedObjects.affiliations,
+    associatedObjects.projectMembers,
+    associatedObjects.projectFunding,
+    associatedObjects.planMembers,
+    associatedObjects.planFunding,
+    associatedObjects.answers,
+    associatedObjects.alternateIdentifiersByPlan.get(plan.id) ?? [],
+    associatedObjects.relatedWorksByPlan.get(plan.id) ?? [],
+    researchDomain?.uri
+  );
 
   // Fire off the OpenSearch update
-  context.logger.debug({ reference, index: INDEX_NAME, item }, "Indexing Plan");
-  await openSearch.updateIndexItem(INDEX_NAME, PropertyDefinition, dmpId, item);
+  context.logger.debug({ reference, index: DMP_INDEX_NAME, item }, "Indexing Plan");
+  await openSearch.updateIndexItem(DMP_INDEX_NAME, PlanIndexPropertyDefinition, dmpId, item);
 };
 
 /**
@@ -814,6 +1165,6 @@ export const removeIndexItem = async (
   const dmpId: string = stripIdentifierBaseURL(plan.dmpId).trim();
   const openSearch: OpenSearch = context.dataSources.openSearchServerlessDataSource;
 
-  context.logger.debug({ reference, INDEX_NAME, dmpId }, 'Removing Plan from index');
-  await openSearch.removeIndexItem(INDEX_NAME, dmpId);
+  context.logger.debug({ reference, DMP_INDEX_NAME, dmpId }, 'Removing Plan from index');
+  await openSearch.removeIndexItem(DMP_INDEX_NAME, dmpId);
 }

@@ -1289,6 +1289,55 @@ export type FunderPopularityResult = {
   uri: Scalars['String']['output'];
 };
 
+/** The public details of a published Template, for the Funder Requirements page */
+export type FunderTemplateSearchResult = {
+  __typename?: 'FunderTemplateSearchResult';
+  /** A description of the purpose of the template */
+  description?: Maybe<Scalars['String']['output']>;
+  /** The id of the VersionedTemplate (use this to download the Template) */
+  id: Scalars['Int']['output'];
+  /** The funder and sample plan links captured when the Template was published (optionally filtered by type) */
+  links?: Maybe<Array<VersionedTemplateLink>>;
+  /** The timestamp when the Template was last modified */
+  modified?: Maybe<Scalars['String']['output']>;
+  /** The name/title of the template */
+  name: Scalars['String']['output'];
+  /** The display name of the affiliation that owns the Template */
+  ownerDisplayName?: Maybe<Scalars['String']['output']>;
+  /** The URI of the affiliation that owns the Template */
+  ownerURI?: Maybe<Scalars['String']['output']>;
+  /** The id of the template that this version is based on */
+  templateId?: Maybe<Scalars['Int']['output']>;
+  /** The major.minor semantic version */
+  version?: Maybe<Scalars['String']['output']>;
+};
+
+
+/** The public details of a published Template, for the Funder Requirements page */
+export type FunderTemplateSearchResultLinksArgs = {
+  linkType?: InputMaybe<TemplateLinkType>;
+};
+
+export type FunderTemplateSearchResults = PaginatedQueryResults & {
+  __typename?: 'FunderTemplateSearchResults';
+  /** The sortFields that are available for this query (for standard offset pagination only!) */
+  availableSortFields?: Maybe<Array<Maybe<Scalars['String']['output']>>>;
+  /** The current offset of the results (for standard offset pagination) */
+  currentOffset?: Maybe<Scalars['Int']['output']>;
+  /** Whether or not there is a next page */
+  hasNextPage?: Maybe<Scalars['Boolean']['output']>;
+  /** Whether or not there is a previous page */
+  hasPreviousPage?: Maybe<Scalars['Boolean']['output']>;
+  /** The FunderTemplateSearchResults that match the search criteria */
+  items?: Maybe<Array<Maybe<FunderTemplateSearchResult>>>;
+  /** The number of items returned */
+  limit?: Maybe<Scalars['Int']['output']>;
+  /** The cursor to use for the next page of results (for infinite scroll/load more) */
+  nextCursor?: Maybe<Scalars['String']['output']>;
+  /** The total number of possible items */
+  totalCount?: Maybe<Scalars['Int']['output']>;
+};
+
 /** A Guidance item contains guidance text and associated tag id */
 export type Guidance = {
   __typename?: 'Guidance';
@@ -1412,14 +1461,16 @@ export type GuidanceSource = {
 
 /** Types of guidance sources */
 export type GuidanceSourceType =
-  /** Best practice guidance from DMP Tool */
+  /** Best practice guidance, from any guidance group marked as best practice */
   | 'BEST_PRACTICE'
   /** Guidance from another affiliation that has not yet been selected by the user */
   | 'OTHER_AFFILIATION'
+  /** Guidance from the affiliation the plan was created for */
+  | 'PLAN_AFFILIATION'
+  /** Guidance from the affiliation that customized the template the plan was created from */
+  | 'TEMPLATE_CUSTOMIZER'
   /** Guidance from the template owner affiliation */
   | 'TEMPLATE_OWNER'
-  /** Guidance from the user's affiliation */
-  | 'USER_AFFILIATION'
   /** Guidance from user-selected affiliations */
   | 'USER_SELECTED';
 
@@ -1699,6 +1750,8 @@ export type Mutation = {
   addTemplateCollaborator?: Maybe<TemplateCollaborator>;
   /** Add a new customization to a funder template (user must be an Admin) */
   addTemplateCustomization: TemplateCustomizationOverview;
+  /** Add a funder or sample plan link to a Template (user must be an Admin with access to the Template, and the Template must be owned by a funder) */
+  addTemplateLink?: Maybe<TemplateLink>;
   /** Add an email address for the current user */
   addUserEmail?: Maybe<UserEmail>;
   /** Archive a plan */
@@ -1809,6 +1862,8 @@ export type Mutation = {
   removeTemplateCollaborator?: Maybe<TemplateCollaborator>;
   /** Remove a customization (user must be an Admin) */
   removeTemplateCustomization: TemplateCustomization;
+  /** Remove a link from a Template (user must be an Admin with access to the Template) */
+  removeTemplateLink?: Maybe<TemplateLink>;
   /** Anonymize the current user's account (essentially deletes their account without orphaning things) */
   removeUser?: Maybe<User>;
   /** Remove an email address from the current user */
@@ -1907,6 +1962,8 @@ export type Mutation = {
   updateTemplate?: Maybe<Template>;
   /** Update a customization (user must be an Admin) */
   updateTemplateCustomization: TemplateCustomizationOverview;
+  /** Update the URL and/or text of a Template link (user must be an Admin with access to the Template, and the Template must be owned by a funder) */
+  updateTemplateLink?: Maybe<TemplateLink>;
   /** Update the specified user's information (SuperAdmin only) */
   updateUserInfo?: Maybe<User>;
   /** Update the current user's email notifications */
@@ -2113,6 +2170,14 @@ export type MutationAddTemplateCollaboratorArgs = {
 
 export type MutationAddTemplateCustomizationArgs = {
   input: AddTemplateCustomizationInput;
+};
+
+
+export type MutationAddTemplateLinkArgs = {
+  linkType: TemplateLinkType;
+  templateId: Scalars['Int']['input'];
+  text?: InputMaybe<Scalars['String']['input']>;
+  url: Scalars['String']['input'];
 };
 
 
@@ -2391,6 +2456,11 @@ export type MutationRemoveTemplateCustomizationArgs = {
 };
 
 
+export type MutationRemoveTemplateLinkArgs = {
+  templateLinkId: Scalars['Int']['input'];
+};
+
+
 export type MutationRemoveUserEmailArgs = {
   email: Scalars['String']['input'];
 };
@@ -2645,6 +2715,13 @@ export type MutationUpdateTemplateCustomizationArgs = {
 };
 
 
+export type MutationUpdateTemplateLinkArgs = {
+  templateLinkId: Scalars['Int']['input'];
+  text?: InputMaybe<Scalars['String']['input']>;
+  url: Scalars['String']['input'];
+};
+
+
 export type MutationUpdateUserInfoArgs = {
   input: UpdateUserInfoInput;
 };
@@ -2783,6 +2860,8 @@ export type Plan = {
   __typename?: 'Plan';
   /** Related works that have been accepted/verified as associated with the plan */
   acceptedWorks?: Maybe<Array<AcceptedWork>>;
+  /** The affiliation that owns the plan */
+  affiliationId?: Maybe<Scalars['String']['output']>;
   /** Alternate identifiers for the plan */
   alternateIdentifiers?: Maybe<Array<AlternateIdentifier>>;
   /** Answers associated with the plan */
@@ -3041,6 +3120,22 @@ export type PlanGuidanceErrors = {
   userId?: Maybe<Scalars['String']['output']>;
 };
 
+/** A plan index result is a summary of a plan's data for use in search results */
+export type PlanIndexResult = {
+  __typename?: 'PlanIndexResult';
+  affiliationId?: Maybe<Scalars['String']['output']>;
+  created?: Maybe<Scalars['String']['output']>;
+  dmpId?: Maybe<Scalars['String']['output']>;
+  language?: Maybe<Scalars['String']['output']>;
+  modified?: Maybe<Scalars['String']['output']>;
+  planId?: Maybe<Scalars['Int']['output']>;
+  projectId?: Maybe<Scalars['Int']['output']>;
+  projectTitle?: Maybe<Scalars['String']['output']>;
+  registered?: Maybe<Scalars['String']['output']>;
+  title?: Maybe<Scalars['String']['output']>;
+  visibility?: Maybe<Scalars['String']['output']>;
+};
+
 /** A Member associated with a plan */
 export type PlanMember = {
   __typename?: 'PlanMember';
@@ -3126,6 +3221,38 @@ export type PlanQuestion = {
   versionedQuestionId?: Maybe<Scalars['Int']['output']>;
 };
 
+/** The options for searching/filtering/sorting plans */
+export type PlanSearchOptions = {
+  affiliationIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  alternateIdentifier?: InputMaybe<Array<Scalars['String']['input']>>;
+  contactIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  contributorIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  count?: InputMaybe<Scalars['Int']['input']>;
+  createdAfter?: InputMaybe<Scalars['String']['input']>;
+  createdBefore?: InputMaybe<Scalars['String']['input']>;
+  datasetIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  datasetPersonalData?: InputMaybe<Array<Scalars['String']['input']>>;
+  datasetSensitiveData?: InputMaybe<Array<Scalars['String']['input']>>;
+  distributionDataAccess?: InputMaybe<Array<Scalars['String']['input']>>;
+  distributionFormats?: InputMaybe<Array<Scalars['String']['input']>>;
+  dmpIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  ethicalIssuesExist?: InputMaybe<Array<Scalars['String']['input']>>;
+  funderIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  fundingStatus?: InputMaybe<Array<Scalars['String']['input']>>;
+  grantIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  hostIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  hostTitles?: InputMaybe<Array<Scalars['String']['input']>>;
+  languages?: InputMaybe<Array<Scalars['String']['input']>>;
+  licenseRefs?: InputMaybe<Array<Scalars['String']['input']>>;
+  metadataStandardIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  modifiedAfter?: InputMaybe<Scalars['String']['input']>;
+  modifiedBefore?: InputMaybe<Scalars['String']['input']>;
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  query?: InputMaybe<Array<Scalars['String']['input']>>;
+  scope?: InputMaybe<PlanSearchScope>;
+  sort?: InputMaybe<Array<Scalars['String']['input']>>;
+};
+
 export type PlanSearchResult = {
   __typename?: 'PlanSearchResult';
   /** The timestamp when the Object was created */
@@ -3140,7 +3267,7 @@ export type PlanSearchResult = {
   id?: Maybe<Scalars['Int']['output']>;
   /** The names of the members */
   members?: Maybe<Scalars['String']['output']>;
-  /** The timestamp when the Object was last modifed */
+  /** The timestamp when the Object was last modified */
   modified?: Maybe<Scalars['String']['output']>;
   /** The user who last modified the Object */
   modifiedBy?: Maybe<Scalars['String']['output']>;
@@ -3165,6 +3292,19 @@ export type PlanSearchResult = {
   /** The visibility/permission setting */
   visibility?: Maybe<PlanVisibility>;
 };
+
+/** The results of a plan search */
+export type PlanSearchResults = {
+  __typename?: 'PlanSearchResults';
+  count: Scalars['Int']['output'];
+  items: Array<PlanIndexResult>;
+  offset: Scalars['Int']['output'];
+  totalCount: Scalars['Int']['output'];
+};
+
+export type PlanSearchScope =
+  | 'private'
+  | 'public';
 
 /** The view of a versioned section required by the EntirePlan type */
 export type PlanSection = {
@@ -3686,6 +3826,102 @@ export type ProjectSearchResults = PaginatedQueryResults & {
   totalCount?: Maybe<Scalars['Int']['output']>;
 };
 
+/** The options for searching/filtering/sorting public plans */
+export type PublicPlanSearchOptions = {
+  /** The affiliation ids to filter the public plans search results by */
+  affiliationIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** The funder ids to filter the public plans search results by */
+  funderIds?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** The languages to filter the public plans search results by */
+  languages?: InputMaybe<Array<Scalars['String']['input']>>;
+  /** The number of items to return */
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  /** The offset to start the search from (used for standard offset pagination only!) */
+  offset?: InputMaybe<Scalars['Int']['input']>;
+  /** The search term to use for the public plans search */
+  query?: InputMaybe<Scalars['String']['input']>;
+  /** The sort field and direction. Options are 'featured', 'created,desc', 'created,asc', 'title,asc'. Default is 'featured' */
+  sort?: InputMaybe<Scalars['String']['input']>;
+  /** The subjects to filter the public plans search results by */
+  subjects?: InputMaybe<Array<Scalars['String']['input']>>;
+};
+
+/** A public representation of a plan for use in the public plans search results */
+export type PublicPlanSearchResult = {
+  __typename?: 'PublicPlanSearchResult';
+  /** The timestamp when the Object was created */
+  created?: Maybe<Scalars['String']['output']>;
+  /** The DMP id/DOI for the plan (applicable if the plan has been registered/published) */
+  dmpId?: Maybe<Scalars['String']['output']>;
+  /** Whether the plan is featured on the public plans page */
+  featured?: Maybe<Scalars['Boolean']['output']>;
+  /** The human readable language name for the plan */
+  language?: Maybe<Scalars['String']['output']>;
+  /** The language code for the plan */
+  languageCode?: Maybe<Scalars['String']['output']>;
+  /** The URI for the owner of the plan */
+  ownerAffiliationName?: Maybe<Scalars['String']['output']>;
+  /** The URI for the affiliation that owns the plan */
+  ownerAffiliationURI?: Maybe<Scalars['String']['output']>;
+  /** The name of the primary contact for the plan (the project's PRIMARY collaborator), e.g. Jane Doe */
+  ownerName?: Maybe<Scalars['String']['output']>;
+  /** The ORCID of the owner of the plan */
+  ownerORCID?: Maybe<Scalars['String']['output']>;
+  /** The unique identifier for the Object */
+  planId?: Maybe<Scalars['Int']['output']>;
+  /** The unique identifier for the Project */
+  projectId?: Maybe<Scalars['Int']['output']>;
+  /** The name of the affiliation that owns the template the plan is based on */
+  templateOwnerAffiliationName?: Maybe<Scalars['String']['output']>;
+  /** The URI for the affiliation that owns the template the plan is based on */
+  templateOwnerAffiliationURI?: Maybe<Scalars['String']['output']>;
+  /** The name of the template the plan is based on */
+  templateTitle?: Maybe<Scalars['String']['output']>;
+  /** The title of the plan */
+  title?: Maybe<Scalars['String']['output']>;
+};
+
+/** A facet for the public plans search results */
+export type PublicPlanSearchResultFacet = {
+  __typename?: 'PublicPlanSearchResultFacet';
+  /** The number of plans that match the facet */
+  count: Scalars['Int']['output'];
+  /** The unique identifier for the facet */
+  id: Scalars['String']['output'];
+  /** The name of the facet */
+  name: Scalars['String']['output'];
+};
+
+/** Faceting information for the public plans search results */
+export type PublicPlanSearchResultFacets = {
+  __typename?: 'PublicPlanSearchResultFacets';
+  /** The affiliations contained within the public plans search results */
+  affiliationIds: Array<PublicPlanSearchResultFacet>;
+  /** The funder ids contained within the public plans search results */
+  funderIds: Array<PublicPlanSearchResultFacet>;
+  /** The languages contained within the public plans search results */
+  languages: Array<PublicPlanSearchResultFacet>;
+  /** The subjects contained within the public plans search results */
+  subjects: Array<PublicPlanSearchResultFacet>;
+};
+
+/** Results from the public plans search */
+export type PublicPlanSearchResults = {
+  __typename?: 'PublicPlanSearchResults';
+  /** The sortFields that are available for this query (for standard offset pagination only!) */
+  availableSortFields: Array<Scalars['String']['output']>;
+  /** The faceting information for the public plans search results */
+  facets: PublicPlanSearchResultFacets;
+  /** The public plans that match the search criteria */
+  items: Array<PublicPlanSearchResult>;
+  /** The number of items returned */
+  limit: Scalars['Int']['output'];
+  /** The current offset of the results (for standard offset pagination only!) */
+  offset: Scalars['Int']['output'];
+  /** The total number of possible items */
+  totalCount: Scalars['Int']['output'];
+};
+
 /** A normalized question result covering both base and custom questions, with answer status */
 export type PublishedQuestion = {
   __typename?: 'PublishedQuestion';
@@ -3842,6 +4078,8 @@ export type Query = {
   planFundings?: Maybe<Array<Maybe<PlanFunding>>>;
   /** Get all of the Users that are Members for the specific Plan */
   planMembers?: Maybe<Array<Maybe<PlanMember>>>;
+  /** Search/filter plans */
+  planSearch: PlanSearchResults;
   /** Get all plans for the research project with pagination support */
   plans?: Maybe<PaginatedPlanResults>;
   /** Get all of the plans for a specific Project */
@@ -3862,6 +4100,8 @@ export type Query = {
   projectMembers?: Maybe<Array<Maybe<ProjectMember>>>;
   /** Get data for a specific version of a plan */
   publicPlanVersionByDMPId?: Maybe<PlanVersionSnapshot>;
+  /** Search for public plans with pagination support */
+  publicPlansSearch: PublicPlanSearchResults;
   /** Get the published VersionedQuestionConditionGroups (and their nested conditions) for the specified versioned question */
   publishedConditionGroupsForQuestion?: Maybe<Array<Maybe<VersionedQuestionConditionGroup>>>;
   /** Get a specific published custom question based on versionedCustomQuestionId */
@@ -3870,6 +4110,8 @@ export type Query = {
   publishedCustomQuestions?: Maybe<Array<Maybe<PublishedQuestion>>>;
   /** Fetch a specific VersionedCustomSection for a plan - resolved via the caller's affiliation */
   publishedCustomSection?: Maybe<VersionedCustomSection>;
+  /** Search the published, public Templates owned by a funder, plus the published default Template if it is public (no login required, used by the Funder Requirements page) */
+  publishedFunderTemplates?: Maybe<FunderTemplateSearchResults>;
   /** Get a specific VersionedQuestion based on versionedQuestionId */
   publishedQuestion?: Maybe<VersionedQuestion>;
   /** Search for VersionedQuestions that belong to Section specified by sectionId and answer status for a plan */
@@ -3941,6 +4183,8 @@ export type Query = {
   templateCollaborators?: Maybe<Array<Maybe<TemplateCollaborator>>>;
   /** Get the overview of the template customization (user must be an Admin) */
   templateCustomizationOverview?: Maybe<TemplateCustomizationOverview>;
+  /** Check whether a Template name is available for the current user's affiliation (user must be an Admin) */
+  templateNameAvailable: Scalars['Boolean']['output'];
   /** Get all of the VersionedTemplate for the specified Template (a.k. the Template history) */
   templateVersions?: Maybe<Array<Maybe<VersionedTemplate>>>;
   /** Get all of the top level research domains (the most generic ones) */
@@ -4185,6 +4429,11 @@ export type QueryPlanMembersArgs = {
 };
 
 
+export type QueryPlanSearchArgs = {
+  options: PlanSearchOptions;
+};
+
+
 export type QueryPlansArgs = {
   paginationOptions?: InputMaybe<PaginationOptions>;
   term?: InputMaybe<Scalars['String']['input']>;
@@ -4233,6 +4482,11 @@ export type QueryPublicPlanVersionByDmpIdArgs = {
 };
 
 
+export type QueryPublicPlansSearchArgs = {
+  options: PublicPlanSearchOptions;
+};
+
+
 export type QueryPublishedConditionGroupsForQuestionArgs = {
   versionedQuestionId: Scalars['Int']['input'];
 };
@@ -4252,6 +4506,12 @@ export type QueryPublishedCustomQuestionsArgs = {
 export type QueryPublishedCustomSectionArgs = {
   customSectionId: Scalars['Int']['input'];
   planId: Scalars['Int']['input'];
+};
+
+
+export type QueryPublishedFunderTemplatesArgs = {
+  paginationOptions?: InputMaybe<PaginationOptions>;
+  term?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -4432,6 +4692,11 @@ export type QueryTemplateCollaboratorsArgs = {
 
 export type QueryTemplateCustomizationOverviewArgs = {
   templateCustomizationId: Scalars['Int']['input'];
+};
+
+
+export type QueryTemplateNameAvailableArgs = {
+  name: Scalars['String']['input'];
 };
 
 
@@ -5356,6 +5621,10 @@ export type Template = {
   latestPublishVersion?: Maybe<Scalars['String']['output']>;
   /** Visibility set for the last published template */
   latestPublishVisibility?: Maybe<TemplateVisibility>;
+  /** The funder and sample plan links associated with the Template (optionally filtered by type) */
+  links?: Maybe<Array<TemplateLink>>;
+  /** The maximum number of links of the specified type that the Template can have */
+  maxLinks?: Maybe<Scalars['Int']['output']>;
   /** The timestamp when the Object was last modifed */
   modified?: Maybe<Scalars['String']['output']>;
   /** The user who last modified the Object */
@@ -5370,6 +5639,18 @@ export type Template = {
   sourceTemplateId?: Maybe<Scalars['Int']['output']>;
   /** The versioned template that this one was derived from */
   sourceVersionedTemplateId?: Maybe<Scalars['Int']['output']>;
+};
+
+
+/** A Template used to create DMPs */
+export type TemplateLinksArgs = {
+  linkType?: InputMaybe<TemplateLinkType>;
+};
+
+
+/** A Template used to create DMPs */
+export type TemplateMaxLinksArgs = {
+  linkType: TemplateLinkType;
 };
 
 /** A user that that belongs to a different affiliation that can edit the Template */
@@ -5505,6 +5786,49 @@ export type TemplateErrors = {
   sourceTemplateId?: Maybe<Scalars['String']['output']>;
   sourceVersionedTemplateId?: Maybe<Scalars['String']['output']>;
 };
+
+/** A link that is displayed alongside a Template */
+export type TemplateLink = {
+  __typename?: 'TemplateLink';
+  /** The timestamp when the Object was created */
+  created?: Maybe<Scalars['String']['output']>;
+  /** The user who created the Object */
+  createdById?: Maybe<Scalars['Int']['output']>;
+  /** Errors associated with the Object */
+  errors?: Maybe<TemplateLinkErrors>;
+  /** The unique identifer for the Object */
+  id?: Maybe<Scalars['Int']['output']>;
+  /** The type of link */
+  linkType: TemplateLinkType;
+  /** The timestamp when the Object was last modifed */
+  modified?: Maybe<Scalars['String']['output']>;
+  /** The user who last modified the Object */
+  modifiedById?: Maybe<Scalars['Int']['output']>;
+  /** The id of the Template the link belongs to */
+  templateId: Scalars['Int']['output'];
+  /** The text to display for the link */
+  text?: Maybe<Scalars['String']['output']>;
+  /** The URL */
+  url: Scalars['String']['output'];
+};
+
+/** A collection of errors related to the TemplateLink */
+export type TemplateLinkErrors = {
+  __typename?: 'TemplateLinkErrors';
+  /** General error messages such as the object already exists */
+  general?: Maybe<Scalars['String']['output']>;
+  linkType?: Maybe<Scalars['String']['output']>;
+  templateId?: Maybe<Scalars['String']['output']>;
+  text?: Maybe<Scalars['String']['output']>;
+  url?: Maybe<Scalars['String']['output']>;
+};
+
+/** The type of link */
+export type TemplateLinkType =
+  /** A link to the funder's website or guidance about the requirements for the Template */
+  | 'FUNDER'
+  /** A link to a sample plan provided by the funder */
+  | 'SAMPLE_PLAN';
 
 /** A search result for templates */
 export type TemplateSearchResult = {
@@ -6064,8 +6388,8 @@ export type VersionedCustomQuestion = {
   created?: Maybe<Scalars['String']['output']>;
   /** The user who created the Object */
   createdById?: Maybe<Scalars['Int']['output']>;
-  /** The CustomQuestion this is a snapshot of */
-  customQuestionId: Scalars['Int']['output'];
+  /** The CustomQuestion this is a snapshot of, or null when that custom question has since been deleted */
+  customQuestionId?: Maybe<Scalars['Int']['output']>;
   /** Errors associated with the Object */
   errors?: Maybe<VersionedCustomQuestionErrors>;
   /** Guidance to help the user answer this question */
@@ -6216,8 +6540,8 @@ export type VersionedGuidanceGroup = {
   errors?: Maybe<VersionedGuidanceGroupErrors>;
   /** The GuidanceGroup this is a snapshot of */
   guidanceGroup?: Maybe<GuidanceGroup>;
-  /** The GuidanceGroup this is a snapshot of */
-  guidanceGroupId: Scalars['Int']['output'];
+  /** The GuidanceGroup this is a snapshot of, or null when that guidance group has since been deleted */
+  guidanceGroupId?: Maybe<Scalars['Int']['output']>;
   /** The unique identifier for the Object */
   id?: Maybe<Scalars['Int']['output']>;
   /** The timestamp when the Object was last modified */
@@ -6278,8 +6602,8 @@ export type VersionedQuestion = {
   modifiedById?: Maybe<Scalars['Int']['output']>;
   /** Owner affiliation for the question */
   ownerAffiliation?: Maybe<Affiliation>;
-  /** Id of the original question that was versioned */
-  questionId: Scalars['Int']['output'];
+  /** Id of the original question that was versioned, or null when that question has since been deleted */
+  questionId?: Maybe<Scalars['Int']['output']>;
   /** This will be used as a sort of title for the Question */
   questionText?: Maybe<Scalars['String']['output']>;
   /** To indicate whether the question is required to be completed */
@@ -6288,6 +6612,8 @@ export type VersionedQuestion = {
   requirementText?: Maybe<Scalars['String']['output']>;
   /** Sample text to possibly provide a starting point or example to answer question */
   sampleText?: Maybe<Scalars['String']['output']>;
+  /** The tags associated with this VersionedQuestion */
+  tags?: Maybe<Array<Maybe<Tag>>>;
   /** Whether or not the sample text should be used as the default answer for this question */
   useSampleTextAsDefault?: Maybe<Scalars['Boolean']['output']>;
   /** The conditional logic associated with this VersionedQuestion */
@@ -6517,6 +6843,8 @@ export type VersionedTemplate = {
   id?: Maybe<Scalars['Int']['output']>;
   /** Whether or not this is the default template */
   isDefault?: Maybe<Scalars['Boolean']['output']>;
+  /** The funder and sample plan links captured when the Template was versioned (optionally filtered by type) */
+  links?: Maybe<Array<VersionedTemplateLink>>;
   /** The timestamp when the Object was last modifed */
   modified?: Maybe<Scalars['String']['output']>;
   /** The user who last modified the Object */
@@ -6539,6 +6867,12 @@ export type VersionedTemplate = {
   visibility: TemplateVisibility;
 };
 
+
+/** A snapshot of a Template when it became published. DMPs are created from published templates */
+export type VersionedTemplateLinksArgs = {
+  linkType?: InputMaybe<TemplateLinkType>;
+};
+
 /** A collection of errors related to the VersionedTemplate */
 export type VersionedTemplateErrors = {
   __typename?: 'VersionedTemplateErrors';
@@ -6554,6 +6888,25 @@ export type VersionedTemplateErrors = {
   versionedById?: Maybe<Scalars['String']['output']>;
   versionedSectionIds?: Maybe<Scalars['String']['output']>;
   visibility?: Maybe<Scalars['String']['output']>;
+};
+
+/** A snapshot of a TemplateLink at the time the Template was versioned */
+export type VersionedTemplateLink = {
+  __typename?: 'VersionedTemplateLink';
+  /** The timestamp when the Object was created */
+  created?: Maybe<Scalars['String']['output']>;
+  /** The unique identifer for the Object */
+  id?: Maybe<Scalars['Int']['output']>;
+  /** The type of link */
+  linkType: TemplateLinkType;
+  /** The timestamp when the Object was last modifed */
+  modified?: Maybe<Scalars['String']['output']>;
+  /** The text to display for the link */
+  text?: Maybe<Scalars['String']['output']>;
+  /** The URL */
+  url: Scalars['String']['output'];
+  /** The id of the VersionedTemplate the link belongs to */
+  versionedTemplateId: Scalars['Int']['output'];
 };
 
 /** An abbreviated view of a Template for pages that allow search/filtering of published Templates */
@@ -6769,6 +7122,7 @@ export type ResolversInterfaceTypes<_RefType extends Record<string, unknown>> = 
     | ( AffiliationSearchResults )
     | ( CollaboratorSearchResults )
     | ( CustomizableTemplateSearchResults )
+    | ( FunderTemplateSearchResults )
     | ( MetadataStandardSearchResults )
     | ( PaginatedPlanResults )
     | ( ProjectSearchResults )
@@ -6860,6 +7214,8 @@ export type ResolversTypes = {
   Funder: ResolverTypeWrapper<Funder>;
   FunderInput: FunderInput;
   FunderPopularityResult: ResolverTypeWrapper<FunderPopularityResult>;
+  FunderTemplateSearchResult: ResolverTypeWrapper<FunderTemplateSearchResult>;
+  FunderTemplateSearchResults: ResolverTypeWrapper<FunderTemplateSearchResults>;
   Guidance: ResolverTypeWrapper<Guidance>;
   GuidanceErrors: ResolverTypeWrapper<GuidanceErrors>;
   GuidanceGroup: ResolverTypeWrapper<GuidanceGroup>;
@@ -6905,11 +7261,15 @@ export type ResolversTypes = {
   PlanFundingErrors: ResolverTypeWrapper<PlanFundingErrors>;
   PlanGuidance: ResolverTypeWrapper<PlanGuidance>;
   PlanGuidanceErrors: ResolverTypeWrapper<PlanGuidanceErrors>;
+  PlanIndexResult: ResolverTypeWrapper<PlanIndexResult>;
   PlanMember: ResolverTypeWrapper<PlanMember>;
   PlanMemberErrors: ResolverTypeWrapper<PlanMemberErrors>;
   PlanProgress: ResolverTypeWrapper<PlanProgress>;
   PlanQuestion: ResolverTypeWrapper<PlanQuestion>;
+  PlanSearchOptions: PlanSearchOptions;
   PlanSearchResult: ResolverTypeWrapper<PlanSearchResult>;
+  PlanSearchResults: ResolverTypeWrapper<PlanSearchResults>;
+  PlanSearchScope: PlanSearchScope;
   PlanSection: ResolverTypeWrapper<PlanSection>;
   PlanSectionProgress: ResolverTypeWrapper<PlanSectionProgress>;
   PlanStatus: PlanStatus;
@@ -6945,6 +7305,11 @@ export type ResolversTypes = {
   ProjectSearchResultFunding: ResolverTypeWrapper<ProjectSearchResultFunding>;
   ProjectSearchResultMember: ResolverTypeWrapper<ProjectSearchResultMember>;
   ProjectSearchResults: ResolverTypeWrapper<ProjectSearchResults>;
+  PublicPlanSearchOptions: PublicPlanSearchOptions;
+  PublicPlanSearchResult: ResolverTypeWrapper<PublicPlanSearchResult>;
+  PublicPlanSearchResultFacet: ResolverTypeWrapper<PublicPlanSearchResultFacet>;
+  PublicPlanSearchResultFacets: ResolverTypeWrapper<PublicPlanSearchResultFacets>;
+  PublicPlanSearchResults: ResolverTypeWrapper<PublicPlanSearchResults>;
   PublishedQuestion: ResolverTypeWrapper<PublishedQuestion>;
   PublishedTemplateMetaDataResults: ResolverTypeWrapper<PublishedTemplateMetaDataResults>;
   PublishedTemplateSearchResults: ResolverTypeWrapper<PublishedTemplateSearchResults>;
@@ -7013,6 +7378,9 @@ export type ResolversTypes = {
   TemplateCustomizationOverview: ResolverTypeWrapper<TemplateCustomizationOverview>;
   TemplateCustomizationStatus: TemplateCustomizationStatus;
   TemplateErrors: ResolverTypeWrapper<TemplateErrors>;
+  TemplateLink: ResolverTypeWrapper<TemplateLink>;
+  TemplateLinkErrors: ResolverTypeWrapper<TemplateLinkErrors>;
+  TemplateLinkType: TemplateLinkType;
   TemplateSearchResult: ResolverTypeWrapper<TemplateSearchResult>;
   TemplateSearchResults: ResolverTypeWrapper<TemplateSearchResults>;
   TemplateVersionType: TemplateVersionType;
@@ -7069,6 +7437,7 @@ export type ResolversTypes = {
   VersionedSectionSearchResults: ResolverTypeWrapper<VersionedSectionSearchResults>;
   VersionedTemplate: ResolverTypeWrapper<VersionedTemplate>;
   VersionedTemplateErrors: ResolverTypeWrapper<VersionedTemplateErrors>;
+  VersionedTemplateLink: ResolverTypeWrapper<VersionedTemplateLink>;
   VersionedTemplateSearchResult: ResolverTypeWrapper<VersionedTemplateSearchResult>;
   Work: ResolverTypeWrapper<Work>;
   WorkType: WorkType;
@@ -7149,6 +7518,8 @@ export type ResolversParentTypes = {
   Funder: Funder;
   FunderInput: FunderInput;
   FunderPopularityResult: FunderPopularityResult;
+  FunderTemplateSearchResult: FunderTemplateSearchResult;
+  FunderTemplateSearchResults: FunderTemplateSearchResults;
   Guidance: Guidance;
   GuidanceErrors: GuidanceErrors;
   GuidanceGroup: GuidanceGroup;
@@ -7188,11 +7559,14 @@ export type ResolversParentTypes = {
   PlanFundingErrors: PlanFundingErrors;
   PlanGuidance: PlanGuidance;
   PlanGuidanceErrors: PlanGuidanceErrors;
+  PlanIndexResult: PlanIndexResult;
   PlanMember: PlanMember;
   PlanMemberErrors: PlanMemberErrors;
   PlanProgress: PlanProgress;
   PlanQuestion: PlanQuestion;
+  PlanSearchOptions: PlanSearchOptions;
   PlanSearchResult: PlanSearchResult;
+  PlanSearchResults: PlanSearchResults;
   PlanSection: PlanSection;
   PlanSectionProgress: PlanSectionProgress;
   PlanVersion: PlanVersion;
@@ -7224,6 +7598,11 @@ export type ResolversParentTypes = {
   ProjectSearchResultFunding: ProjectSearchResultFunding;
   ProjectSearchResultMember: ProjectSearchResultMember;
   ProjectSearchResults: ProjectSearchResults;
+  PublicPlanSearchOptions: PublicPlanSearchOptions;
+  PublicPlanSearchResult: PublicPlanSearchResult;
+  PublicPlanSearchResultFacet: PublicPlanSearchResultFacet;
+  PublicPlanSearchResultFacets: PublicPlanSearchResultFacets;
+  PublicPlanSearchResults: PublicPlanSearchResults;
   PublishedQuestion: PublishedQuestion;
   PublishedTemplateMetaDataResults: PublishedTemplateMetaDataResults;
   PublishedTemplateSearchResults: PublishedTemplateSearchResults;
@@ -7280,6 +7659,8 @@ export type ResolversParentTypes = {
   TemplateCustomizationErrors: TemplateCustomizationErrors;
   TemplateCustomizationOverview: TemplateCustomizationOverview;
   TemplateErrors: TemplateErrors;
+  TemplateLink: TemplateLink;
+  TemplateLinkErrors: TemplateLinkErrors;
   TemplateSearchResult: TemplateSearchResult;
   TemplateSearchResults: TemplateSearchResults;
   TypeCount: TypeCount;
@@ -7332,6 +7713,7 @@ export type ResolversParentTypes = {
   VersionedSectionSearchResults: VersionedSectionSearchResults;
   VersionedTemplate: VersionedTemplate;
   VersionedTemplateErrors: VersionedTemplateErrors;
+  VersionedTemplateLink: VersionedTemplateLink;
   VersionedTemplateSearchResult: VersionedTemplateSearchResult;
   Work: Work;
   WorkVersion: WorkVersion;
@@ -7786,6 +8168,30 @@ export type FunderPopularityResultResolvers<ContextType = MyContext, ParentType 
   uri?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
+export type FunderTemplateSearchResultResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['FunderTemplateSearchResult'] = ResolversParentTypes['FunderTemplateSearchResult']> = {
+  description?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  links?: Resolver<Maybe<Array<ResolversTypes['VersionedTemplateLink']>>, ParentType, ContextType, Partial<FunderTemplateSearchResultLinksArgs>>;
+  modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  ownerDisplayName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  ownerURI?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  templateId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  version?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
+export type FunderTemplateSearchResultsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['FunderTemplateSearchResults'] = ResolversParentTypes['FunderTemplateSearchResults']> = {
+  availableSortFields?: Resolver<Maybe<Array<Maybe<ResolversTypes['String']>>>, ParentType, ContextType>;
+  currentOffset?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  hasNextPage?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
+  hasPreviousPage?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
+  items?: Resolver<Maybe<Array<Maybe<ResolversTypes['FunderTemplateSearchResult']>>>, ParentType, ContextType>;
+  limit?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  nextCursor?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  totalCount?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+};
+
 export type GuidanceResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['Guidance'] = ResolversParentTypes['Guidance']> = {
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -7986,6 +8392,7 @@ export type MutationResolvers<ContextType = MyContext, ParentType extends Resolv
   addTemplate?: Resolver<Maybe<ResolversTypes['Template']>, ParentType, ContextType, RequireFields<MutationAddTemplateArgs, 'name'>>;
   addTemplateCollaborator?: Resolver<Maybe<ResolversTypes['TemplateCollaborator']>, ParentType, ContextType, RequireFields<MutationAddTemplateCollaboratorArgs, 'email' | 'templateId'>>;
   addTemplateCustomization?: Resolver<ResolversTypes['TemplateCustomizationOverview'], ParentType, ContextType, RequireFields<MutationAddTemplateCustomizationArgs, 'input'>>;
+  addTemplateLink?: Resolver<Maybe<ResolversTypes['TemplateLink']>, ParentType, ContextType, RequireFields<MutationAddTemplateLinkArgs, 'linkType' | 'templateId' | 'url'>>;
   addUserEmail?: Resolver<Maybe<ResolversTypes['UserEmail']>, ParentType, ContextType, RequireFields<MutationAddUserEmailArgs, 'email' | 'isPrimary'>>;
   archivePlan?: Resolver<Maybe<ResolversTypes['Plan']>, ParentType, ContextType, RequireFields<MutationArchivePlanArgs, 'planId'>>;
   archiveProject?: Resolver<Maybe<ResolversTypes['Project']>, ParentType, ContextType, RequireFields<MutationArchiveProjectArgs, 'projectId'>>;
@@ -8041,6 +8448,7 @@ export type MutationResolvers<ContextType = MyContext, ParentType extends Resolv
   removeTag?: Resolver<Maybe<ResolversTypes['Tag']>, ParentType, ContextType, RequireFields<MutationRemoveTagArgs, 'tagId'>>;
   removeTemplateCollaborator?: Resolver<Maybe<ResolversTypes['TemplateCollaborator']>, ParentType, ContextType, RequireFields<MutationRemoveTemplateCollaboratorArgs, 'email' | 'templateId'>>;
   removeTemplateCustomization?: Resolver<ResolversTypes['TemplateCustomization'], ParentType, ContextType, RequireFields<MutationRemoveTemplateCustomizationArgs, 'templateCustomizationId'>>;
+  removeTemplateLink?: Resolver<Maybe<ResolversTypes['TemplateLink']>, ParentType, ContextType, RequireFields<MutationRemoveTemplateLinkArgs, 'templateLinkId'>>;
   removeUser?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
   removeUserEmail?: Resolver<Maybe<ResolversTypes['UserEmail']>, ParentType, ContextType, RequireFields<MutationRemoveUserEmailArgs, 'email'>>;
   requestFeedback?: Resolver<Maybe<ResolversTypes['PlanFeedback']>, ParentType, ContextType, RequireFields<MutationRequestFeedbackArgs, 'planId'>>;
@@ -8088,6 +8496,7 @@ export type MutationResolvers<ContextType = MyContext, ParentType extends Resolv
   updateTag?: Resolver<Maybe<ResolversTypes['Tag']>, ParentType, ContextType, RequireFields<MutationUpdateTagArgs, 'name' | 'tagId'>>;
   updateTemplate?: Resolver<Maybe<ResolversTypes['Template']>, ParentType, ContextType, RequireFields<MutationUpdateTemplateArgs, 'name' | 'templateId'>>;
   updateTemplateCustomization?: Resolver<ResolversTypes['TemplateCustomizationOverview'], ParentType, ContextType, RequireFields<MutationUpdateTemplateCustomizationArgs, 'input'>>;
+  updateTemplateLink?: Resolver<Maybe<ResolversTypes['TemplateLink']>, ParentType, ContextType, RequireFields<MutationUpdateTemplateLinkArgs, 'templateLinkId' | 'url'>>;
   updateUserInfo?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType, RequireFields<MutationUpdateUserInfoArgs, 'input'>>;
   updateUserNotifications?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType, RequireFields<MutationUpdateUserNotificationsArgs, 'input'>>;
   updateUserProfile?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType, RequireFields<MutationUpdateUserProfileArgs, 'input'>>;
@@ -8134,11 +8543,12 @@ export type PaginatedPlanResultsResolvers<ContextType = MyContext, ParentType ex
 };
 
 export type PaginatedQueryResultsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PaginatedQueryResults'] = ResolversParentTypes['PaginatedQueryResults']> = {
-  __resolveType: TypeResolveFn<'AffiliationSearchResults' | 'CollaboratorSearchResults' | 'CustomizableTemplateSearchResults' | 'MetadataStandardSearchResults' | 'PaginatedPlanResults' | 'ProjectSearchResults' | 'PublishedTemplateSearchResults' | 'RelatedWorkSearchResults' | 'RepositorySearchResults' | 'ResearchDomainSearchResults' | 'TemplateSearchResults' | 'UserSearchResults' | 'VersionedSectionSearchResults', ParentType, ContextType>;
+  __resolveType: TypeResolveFn<'AffiliationSearchResults' | 'CollaboratorSearchResults' | 'CustomizableTemplateSearchResults' | 'FunderTemplateSearchResults' | 'MetadataStandardSearchResults' | 'PaginatedPlanResults' | 'ProjectSearchResults' | 'PublishedTemplateSearchResults' | 'RelatedWorkSearchResults' | 'RepositorySearchResults' | 'ResearchDomainSearchResults' | 'TemplateSearchResults' | 'UserSearchResults' | 'VersionedSectionSearchResults', ParentType, ContextType>;
 };
 
 export type PlanResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['Plan'] = ResolversParentTypes['Plan']> = {
   acceptedWorks?: Resolver<Maybe<Array<ResolversTypes['AcceptedWork']>>, ParentType, ContextType>;
+  affiliationId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   alternateIdentifiers?: Resolver<Maybe<Array<ResolversTypes['AlternateIdentifier']>>, ParentType, ContextType>;
   answers?: Resolver<Maybe<Array<ResolversTypes['Answer']>>, ParentType, ContextType>;
   availableGuidanceSources?: Resolver<Maybe<Array<ResolversTypes['GuidanceSource']>>, ParentType, ContextType>;
@@ -8282,6 +8692,20 @@ export type PlanGuidanceErrorsResolvers<ContextType = MyContext, ParentType exte
   userId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
 };
 
+export type PlanIndexResultResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PlanIndexResult'] = ResolversParentTypes['PlanIndexResult']> = {
+  affiliationId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  dmpId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  language?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  planId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  projectId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  projectTitle?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  registered?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  title?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  visibility?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
 export type PlanMemberResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PlanMember'] = ResolversParentTypes['PlanMember']> = {
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -8346,6 +8770,13 @@ export type PlanSearchResultResolvers<ContextType = MyContext, ParentType extend
   versionedSections?: Resolver<Maybe<Array<ResolversTypes['PlanSectionProgress']>>, ParentType, ContextType>;
   versionedTemplateId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   visibility?: Resolver<Maybe<ResolversTypes['PlanVisibility']>, ParentType, ContextType>;
+};
+
+export type PlanSearchResultsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PlanSearchResults'] = ResolversParentTypes['PlanSearchResults']> = {
+  count?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  items?: Resolver<Array<ResolversTypes['PlanIndexResult']>, ParentType, ContextType>;
+  offset?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  totalCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type PlanSectionResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PlanSection'] = ResolversParentTypes['PlanSection']> = {
@@ -8640,6 +9071,46 @@ export type ProjectSearchResultsResolvers<ContextType = MyContext, ParentType ex
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 };
 
+export type PublicPlanSearchResultResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PublicPlanSearchResult'] = ResolversParentTypes['PublicPlanSearchResult']> = {
+  created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  dmpId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  featured?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
+  language?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  languageCode?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  ownerAffiliationName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  ownerAffiliationURI?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  ownerName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  ownerORCID?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  planId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  projectId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  templateOwnerAffiliationName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  templateOwnerAffiliationURI?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  templateTitle?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  title?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
+export type PublicPlanSearchResultFacetResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PublicPlanSearchResultFacet'] = ResolversParentTypes['PublicPlanSearchResultFacet']> = {
+  count?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
+export type PublicPlanSearchResultFacetsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PublicPlanSearchResultFacets'] = ResolversParentTypes['PublicPlanSearchResultFacets']> = {
+  affiliationIds?: Resolver<Array<ResolversTypes['PublicPlanSearchResultFacet']>, ParentType, ContextType>;
+  funderIds?: Resolver<Array<ResolversTypes['PublicPlanSearchResultFacet']>, ParentType, ContextType>;
+  languages?: Resolver<Array<ResolversTypes['PublicPlanSearchResultFacet']>, ParentType, ContextType>;
+  subjects?: Resolver<Array<ResolversTypes['PublicPlanSearchResultFacet']>, ParentType, ContextType>;
+};
+
+export type PublicPlanSearchResultsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PublicPlanSearchResults'] = ResolversParentTypes['PublicPlanSearchResults']> = {
+  availableSortFields?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  facets?: Resolver<ResolversTypes['PublicPlanSearchResultFacets'], ParentType, ContextType>;
+  items?: Resolver<Array<ResolversTypes['PublicPlanSearchResult']>, ParentType, ContextType>;
+  limit?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  offset?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  totalCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+};
+
 export type PublishedQuestionResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PublishedQuestion'] = ResolversParentTypes['PublishedQuestion']> = {
   customQuestionId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   guidanceText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
@@ -8722,6 +9193,7 @@ export type QueryResolvers<ContextType = MyContext, ParentType extends Resolvers
   planFeedbackStatus?: Resolver<Maybe<ResolversTypes['PlanFeedbackStatus']>, ParentType, ContextType, RequireFields<QueryPlanFeedbackStatusArgs, 'planId'>>;
   planFundings?: Resolver<Maybe<Array<Maybe<ResolversTypes['PlanFunding']>>>, ParentType, ContextType, RequireFields<QueryPlanFundingsArgs, 'planId'>>;
   planMembers?: Resolver<Maybe<Array<Maybe<ResolversTypes['PlanMember']>>>, ParentType, ContextType, RequireFields<QueryPlanMembersArgs, 'planId'>>;
+  planSearch?: Resolver<ResolversTypes['PlanSearchResults'], ParentType, ContextType, RequireFields<QueryPlanSearchArgs, 'options'>>;
   plans?: Resolver<Maybe<ResolversTypes['PaginatedPlanResults']>, ParentType, ContextType, RequireFields<QueryPlansArgs, 'userId'>>;
   plansByProjectId?: Resolver<Maybe<Array<Maybe<ResolversTypes['Plan']>>>, ParentType, ContextType, RequireFields<QueryPlansByProjectIdArgs, 'projectId'>>;
   popularFunders?: Resolver<Maybe<Array<Maybe<ResolversTypes['FunderPopularityResult']>>>, ParentType, ContextType>;
@@ -8732,10 +9204,12 @@ export type QueryResolvers<ContextType = MyContext, ParentType extends Resolvers
   projectMember?: Resolver<Maybe<ResolversTypes['ProjectMember']>, ParentType, ContextType, RequireFields<QueryProjectMemberArgs, 'projectMemberId'>>;
   projectMembers?: Resolver<Maybe<Array<Maybe<ResolversTypes['ProjectMember']>>>, ParentType, ContextType, RequireFields<QueryProjectMembersArgs, 'projectId'>>;
   publicPlanVersionByDMPId?: Resolver<Maybe<ResolversTypes['PlanVersionSnapshot']>, ParentType, ContextType, RequireFields<QueryPublicPlanVersionByDmpIdArgs, 'dmpId' | 'version'>>;
+  publicPlansSearch?: Resolver<ResolversTypes['PublicPlanSearchResults'], ParentType, ContextType, RequireFields<QueryPublicPlansSearchArgs, 'options'>>;
   publishedConditionGroupsForQuestion?: Resolver<Maybe<Array<Maybe<ResolversTypes['VersionedQuestionConditionGroup']>>>, ParentType, ContextType, RequireFields<QueryPublishedConditionGroupsForQuestionArgs, 'versionedQuestionId'>>;
   publishedCustomQuestion?: Resolver<Maybe<ResolversTypes['VersionedCustomQuestion']>, ParentType, ContextType, RequireFields<QueryPublishedCustomQuestionArgs, 'versionedCustomQuestionId'>>;
   publishedCustomQuestions?: Resolver<Maybe<Array<Maybe<ResolversTypes['PublishedQuestion']>>>, ParentType, ContextType, RequireFields<QueryPublishedCustomQuestionsArgs, 'planId' | 'versionedCustomSectionId'>>;
   publishedCustomSection?: Resolver<Maybe<ResolversTypes['VersionedCustomSection']>, ParentType, ContextType, RequireFields<QueryPublishedCustomSectionArgs, 'customSectionId' | 'planId'>>;
+  publishedFunderTemplates?: Resolver<Maybe<ResolversTypes['FunderTemplateSearchResults']>, ParentType, ContextType, Partial<QueryPublishedFunderTemplatesArgs>>;
   publishedQuestion?: Resolver<Maybe<ResolversTypes['VersionedQuestion']>, ParentType, ContextType, RequireFields<QueryPublishedQuestionArgs, 'versionedQuestionId'>>;
   publishedQuestions?: Resolver<Maybe<Array<Maybe<ResolversTypes['PublishedQuestion']>>>, ParentType, ContextType, RequireFields<QueryPublishedQuestionsArgs, 'planId' | 'versionedSectionId'>>;
   publishedSection?: Resolver<Maybe<ResolversTypes['VersionedSection']>, ParentType, ContextType, RequireFields<QueryPublishedSectionArgs, 'versionedSectionId'>>;
@@ -8772,6 +9246,7 @@ export type QueryResolvers<ContextType = MyContext, ParentType extends Resolvers
   template?: Resolver<Maybe<ResolversTypes['Template']>, ParentType, ContextType, RequireFields<QueryTemplateArgs, 'templateId'>>;
   templateCollaborators?: Resolver<Maybe<Array<Maybe<ResolversTypes['TemplateCollaborator']>>>, ParentType, ContextType, RequireFields<QueryTemplateCollaboratorsArgs, 'templateId'>>;
   templateCustomizationOverview?: Resolver<Maybe<ResolversTypes['TemplateCustomizationOverview']>, ParentType, ContextType, RequireFields<QueryTemplateCustomizationOverviewArgs, 'templateCustomizationId'>>;
+  templateNameAvailable?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<QueryTemplateNameAvailableArgs, 'name'>>;
   templateVersions?: Resolver<Maybe<Array<Maybe<ResolversTypes['VersionedTemplate']>>>, ParentType, ContextType, RequireFields<QueryTemplateVersionsArgs, 'templateId'>>;
   topLevelResearchDomains?: Resolver<Maybe<Array<Maybe<ResolversTypes['ResearchDomain']>>>, ParentType, ContextType>;
   triggerQuestionsForQuestion?: Resolver<Maybe<Array<Maybe<ResolversTypes['Question']>>>, ParentType, ContextType, RequireFields<QueryTriggerQuestionsForQuestionArgs, 'questionId'>>;
@@ -9182,6 +9657,8 @@ export type TemplateResolvers<ContextType = MyContext, ParentType extends Resolv
   latestPublishDate?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   latestPublishVersion?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   latestPublishVisibility?: Resolver<Maybe<ResolversTypes['TemplateVisibility']>, ParentType, ContextType>;
+  links?: Resolver<Maybe<Array<ResolversTypes['TemplateLink']>>, ParentType, ContextType, Partial<TemplateLinksArgs>>;
+  maxLinks?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType, RequireFields<TemplateMaxLinksArgs, 'linkType'>>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -9267,6 +9744,27 @@ export type TemplateErrorsResolvers<ContextType = MyContext, ParentType extends 
   sectionIds?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   sourceTemplateId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   sourceVersionedTemplateId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
+export type TemplateLinkResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['TemplateLink'] = ResolversParentTypes['TemplateLink']> = {
+  created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  errors?: Resolver<Maybe<ResolversTypes['TemplateLinkErrors']>, ParentType, ContextType>;
+  id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  linkType?: Resolver<ResolversTypes['TemplateLinkType'], ParentType, ContextType>;
+  modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  templateId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  text?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  url?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
+export type TemplateLinkErrorsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['TemplateLinkErrors'] = ResolversParentTypes['TemplateLinkErrors']> = {
+  general?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  linkType?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  templateId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  text?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
 };
 
 export type TemplateSearchResultResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['TemplateSearchResult'] = ResolversParentTypes['TemplateSearchResult']> = {
@@ -9393,7 +9891,7 @@ export type UserSearchResultsResolvers<ContextType = MyContext, ParentType exten
 export type VersionedCustomQuestionResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['VersionedCustomQuestion'] = ResolversParentTypes['VersionedCustomQuestion']> = {
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  customQuestionId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  customQuestionId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['VersionedCustomQuestionErrors']>, ParentType, ContextType>;
   guidanceText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -9478,7 +9976,7 @@ export type VersionedGuidanceGroupResolvers<ContextType = MyContext, ParentType 
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['VersionedGuidanceGroupErrors']>, ParentType, ContextType>;
   guidanceGroup?: Resolver<Maybe<ResolversTypes['GuidanceGroup']>, ParentType, ContextType>;
-  guidanceGroupId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  guidanceGroupId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -9514,11 +10012,12 @@ export type VersionedQuestionResolvers<ContextType = MyContext, ParentType exten
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   ownerAffiliation?: Resolver<Maybe<ResolversTypes['Affiliation']>, ParentType, ContextType>;
-  questionId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  questionId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   questionText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   required?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   requirementText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   sampleText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  tags?: Resolver<Maybe<Array<Maybe<ResolversTypes['Tag']>>>, ParentType, ContextType>;
   useSampleTextAsDefault?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   versionedQuestionConditions?: Resolver<Maybe<Array<ResolversTypes['VersionedQuestionCondition']>>, ParentType, ContextType>;
   versionedSectionId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
@@ -9643,6 +10142,7 @@ export type VersionedTemplateResolvers<ContextType = MyContext, ParentType exten
   errors?: Resolver<Maybe<ResolversTypes['VersionedTemplateErrors']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   isDefault?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
+  links?: Resolver<Maybe<Array<ResolversTypes['VersionedTemplateLink']>>, ParentType, ContextType, Partial<VersionedTemplateLinksArgs>>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -9667,6 +10167,16 @@ export type VersionedTemplateErrorsResolvers<ContextType = MyContext, ParentType
   versionedById?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   versionedSectionIds?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   visibility?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
+export type VersionedTemplateLinkResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['VersionedTemplateLink'] = ResolversParentTypes['VersionedTemplateLink']> = {
+  created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  linkType?: Resolver<ResolversTypes['TemplateLinkType'], ParentType, ContextType>;
+  modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  text?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  url?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  versionedTemplateId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
 export type VersionedTemplateSearchResultResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['VersionedTemplateSearchResult'] = ResolversParentTypes['VersionedTemplateSearchResult']> = {
@@ -9758,6 +10268,8 @@ export type Resolvers<ContextType = MyContext> = {
   ExternalProject?: ExternalProjectResolvers<ContextType>;
   Funder?: FunderResolvers<ContextType>;
   FunderPopularityResult?: FunderPopularityResultResolvers<ContextType>;
+  FunderTemplateSearchResult?: FunderTemplateSearchResultResolvers<ContextType>;
+  FunderTemplateSearchResults?: FunderTemplateSearchResultsResolvers<ContextType>;
   Guidance?: GuidanceResolvers<ContextType>;
   GuidanceErrors?: GuidanceErrorsResolvers<ContextType>;
   GuidanceGroup?: GuidanceGroupResolvers<ContextType>;
@@ -9792,11 +10304,13 @@ export type Resolvers<ContextType = MyContext> = {
   PlanFundingErrors?: PlanFundingErrorsResolvers<ContextType>;
   PlanGuidance?: PlanGuidanceResolvers<ContextType>;
   PlanGuidanceErrors?: PlanGuidanceErrorsResolvers<ContextType>;
+  PlanIndexResult?: PlanIndexResultResolvers<ContextType>;
   PlanMember?: PlanMemberResolvers<ContextType>;
   PlanMemberErrors?: PlanMemberErrorsResolvers<ContextType>;
   PlanProgress?: PlanProgressResolvers<ContextType>;
   PlanQuestion?: PlanQuestionResolvers<ContextType>;
   PlanSearchResult?: PlanSearchResultResolvers<ContextType>;
+  PlanSearchResults?: PlanSearchResultsResolvers<ContextType>;
   PlanSection?: PlanSectionResolvers<ContextType>;
   PlanSectionProgress?: PlanSectionProgressResolvers<ContextType>;
   PlanVersion?: PlanVersionResolvers<ContextType>;
@@ -9826,6 +10340,10 @@ export type Resolvers<ContextType = MyContext> = {
   ProjectSearchResultFunding?: ProjectSearchResultFundingResolvers<ContextType>;
   ProjectSearchResultMember?: ProjectSearchResultMemberResolvers<ContextType>;
   ProjectSearchResults?: ProjectSearchResultsResolvers<ContextType>;
+  PublicPlanSearchResult?: PublicPlanSearchResultResolvers<ContextType>;
+  PublicPlanSearchResultFacet?: PublicPlanSearchResultFacetResolvers<ContextType>;
+  PublicPlanSearchResultFacets?: PublicPlanSearchResultFacetsResolvers<ContextType>;
+  PublicPlanSearchResults?: PublicPlanSearchResultsResolvers<ContextType>;
   PublishedQuestion?: PublishedQuestionResolvers<ContextType>;
   PublishedTemplateMetaDataResults?: PublishedTemplateMetaDataResultsResolvers<ContextType>;
   PublishedTemplateSearchResults?: PublishedTemplateSearchResultsResolvers<ContextType>;
@@ -9873,6 +10391,8 @@ export type Resolvers<ContextType = MyContext> = {
   TemplateCustomizationErrors?: TemplateCustomizationErrorsResolvers<ContextType>;
   TemplateCustomizationOverview?: TemplateCustomizationOverviewResolvers<ContextType>;
   TemplateErrors?: TemplateErrorsResolvers<ContextType>;
+  TemplateLink?: TemplateLinkResolvers<ContextType>;
+  TemplateLinkErrors?: TemplateLinkErrorsResolvers<ContextType>;
   TemplateSearchResult?: TemplateSearchResultResolvers<ContextType>;
   TemplateSearchResults?: TemplateSearchResultsResolvers<ContextType>;
   TypeCount?: TypeCountResolvers<ContextType>;
@@ -9902,6 +10422,7 @@ export type Resolvers<ContextType = MyContext> = {
   VersionedSectionSearchResults?: VersionedSectionSearchResultsResolvers<ContextType>;
   VersionedTemplate?: VersionedTemplateResolvers<ContextType>;
   VersionedTemplateErrors?: VersionedTemplateErrorsResolvers<ContextType>;
+  VersionedTemplateLink?: VersionedTemplateLinkResolvers<ContextType>;
   VersionedTemplateSearchResult?: VersionedTemplateSearchResultResolvers<ContextType>;
   Work?: WorkResolvers<ContextType>;
   WorkVersion?: WorkVersionResolvers<ContextType>;

@@ -225,6 +225,8 @@ export const resolvers: Resolvers = {
   VersionedTemplate: {
     // Chained resolver to fetch the Affiliation info for the user
     template: async (parent: VersionedTemplate, _, context: MyContext): Promise<Template> => {
+      // A published template keeps no link once its editable template is deleted
+      if (isNullOrUndefined(parent.templateId)) return null;
       return await Template.findById('Chained VersionedTemplate.template', context, parent.templateId);
     },
 

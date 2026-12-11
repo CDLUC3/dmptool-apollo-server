@@ -13,6 +13,7 @@ jest.unstable_mockModule('../../context.js', () => ({
 
 // Dynamic imports AFTER all mocks are registered
 const { GuidanceGroup } = await import("../GuidanceGroup.js");
+const { VersionedGuidanceGroup } = await import("../VersionedGuidanceGroup.js");
 const { buildMockContextWithToken } = await import('../../__mocks__/context.js');
 const { logger } = await import('../../logger.js');
 
@@ -169,5 +170,59 @@ describe('GuidanceGroup.findById', () => {
     const result = await GuidanceGroup.findById('GuidanceGroup query', context, 999);
     expect(localQuery).toHaveBeenCalledTimes(1);
     expect(result).toBeNull();
+  });
+});
+
+describe('GuidanceGroup.delete', () => {
+  let context;
+  let guidanceGroup;
+
+  beforeEach(async () => {
+    jest.restoreAllMocks();
+    context = await buildMockContextWithToken(logger);
+    guidanceGroup = new GuidanceGroup({ id: 7, affiliationId: 'https://ror.org/123456', name: 'Example guidance' });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  // The published copies are kept when the group is deleted, so they are taken out of use first
+  it('makes the published copies inactive, then deletes the group', async () => {
+    jest.spyOn(GuidanceGroup, 'findById').mockResolvedValue(guidanceGroup);
+    const deactivate = jest.spyOn(VersionedGuidanceGroup, 'deactivateAll').mockResolvedValue(true);
+    const deleteQuery = jest.spyOn(GuidanceGroup, 'delete').mockResolvedValue(true);
+
+    const result = await guidanceGroup.delete(context);
+
+    expect(result).toBe(guidanceGroup);
+    expect(deactivate).toHaveBeenCalledWith('GuidanceGroup.delete', context, 7);
+    expect(deactivate.mock.invocationCallOrder[0]).toBeLessThan(deleteQuery.mock.invocationCallOrder[0]);
+  });
+
+  it('returns null when the delete fails', async () => {
+    jest.spyOn(GuidanceGroup, 'findById').mockResolvedValue(guidanceGroup);
+    jest.spyOn(VersionedGuidanceGroup, 'deactivateAll').mockResolvedValue(true);
+    jest.spyOn(GuidanceGroup, 'delete').mockResolvedValue(false);
+
+    expect(await guidanceGroup.delete(context)).toBeNull();
+  });
+
+  it('does not delete when the published copies can\'t be taken out of use', async () => {
+    jest.spyOn(GuidanceGroup, 'findById').mockResolvedValue(guidanceGroup);
+    jest.spyOn(VersionedGuidanceGroup, 'deactivateAll').mockResolvedValue(false);
+    const deleteQuery = jest.spyOn(GuidanceGroup, 'delete').mockResolvedValue(true);
+
+    expect(await guidanceGroup.delete(context)).toBeNull();
+    expect(deleteQuery).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a group that was never saved', async () => {
+    const deactivate = jest.spyOn(VersionedGuidanceGroup, 'deactivateAll').mockResolvedValue(true);
+    const deleteQuery = jest.spyOn(GuidanceGroup, 'delete').mockResolvedValue(true);
+
+    expect(await new GuidanceGroup({ name: 'Example guidance' }).delete(context)).toBeNull();
+    expect(deactivate).not.toHaveBeenCalled();
+    expect(deleteQuery).not.toHaveBeenCalled();
   });
 });

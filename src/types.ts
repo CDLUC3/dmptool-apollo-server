@@ -6388,8 +6388,8 @@ export type VersionedCustomQuestion = {
   created?: Maybe<Scalars['String']['output']>;
   /** The user who created the Object */
   createdById?: Maybe<Scalars['Int']['output']>;
-  /** The CustomQuestion this is a snapshot of */
-  customQuestionId: Scalars['Int']['output'];
+  /** The CustomQuestion this is a snapshot of, or null when that custom question has since been deleted */
+  customQuestionId?: Maybe<Scalars['Int']['output']>;
   /** Errors associated with the Object */
   errors?: Maybe<VersionedCustomQuestionErrors>;
   /** Guidance to help the user answer this question */
@@ -6540,8 +6540,8 @@ export type VersionedGuidanceGroup = {
   errors?: Maybe<VersionedGuidanceGroupErrors>;
   /** The GuidanceGroup this is a snapshot of */
   guidanceGroup?: Maybe<GuidanceGroup>;
-  /** The GuidanceGroup this is a snapshot of */
-  guidanceGroupId: Scalars['Int']['output'];
+  /** The GuidanceGroup this is a snapshot of, or null when that guidance group has since been deleted */
+  guidanceGroupId?: Maybe<Scalars['Int']['output']>;
   /** The unique identifier for the Object */
   id?: Maybe<Scalars['Int']['output']>;
   /** The timestamp when the Object was last modified */
@@ -6602,8 +6602,8 @@ export type VersionedQuestion = {
   modifiedById?: Maybe<Scalars['Int']['output']>;
   /** Owner affiliation for the question */
   ownerAffiliation?: Maybe<Affiliation>;
-  /** Id of the original question that was versioned */
-  questionId: Scalars['Int']['output'];
+  /** Id of the original question that was versioned, or null when that question has since been deleted */
+  questionId?: Maybe<Scalars['Int']['output']>;
   /** This will be used as a sort of title for the Question */
   questionText?: Maybe<Scalars['String']['output']>;
   /** To indicate whether the question is required to be completed */
@@ -9891,7 +9891,7 @@ export type UserSearchResultsResolvers<ContextType = MyContext, ParentType exten
 export type VersionedCustomQuestionResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['VersionedCustomQuestion'] = ResolversParentTypes['VersionedCustomQuestion']> = {
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  customQuestionId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  customQuestionId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['VersionedCustomQuestionErrors']>, ParentType, ContextType>;
   guidanceText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -9976,7 +9976,7 @@ export type VersionedGuidanceGroupResolvers<ContextType = MyContext, ParentType 
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['VersionedGuidanceGroupErrors']>, ParentType, ContextType>;
   guidanceGroup?: Resolver<Maybe<ResolversTypes['GuidanceGroup']>, ParentType, ContextType>;
-  guidanceGroupId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  guidanceGroupId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -10012,7 +10012,7 @@ export type VersionedQuestionResolvers<ContextType = MyContext, ParentType exten
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   ownerAffiliation?: Resolver<Maybe<ResolversTypes['Affiliation']>, ParentType, ContextType>;
-  questionId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  questionId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   questionText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   required?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   requirementText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;

@@ -196,6 +196,16 @@ export const getMockDataSources = () => {
   return cachedDataSources;
 };
 
+// Make the mocked data source run a transaction's work, as the real one does. Call it from
+// beforeEach, after any jest.resetAllMocks()
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const passThroughTransaction = (): jest.Mock<(...args: any[]) => Promise<any>> => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const withTransaction = getMockDataSources().sqlDataSource.withTransaction as unknown as jest.Mock<(...args: any[]) => Promise<any>>;
+  withTransaction.mockImplementation(async (_context: unknown, action: () => Promise<unknown>) => action());
+  return withTransaction;
+};
+
 // Backward compatibility
 export const mockDataSources = new Proxy({}, {
   get(target, prop) {

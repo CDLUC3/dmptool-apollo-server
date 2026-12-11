@@ -22,13 +22,6 @@ const mockPost = jest.spyOn(RESTDataSource.prototype as any, 'post');
 
 nock.disableNetConnect();
 
-beforeEach(() => {
-  // Set up nock to intercept the OAuth2 token request
-  nock(OrcidConfig.baseAuthUrl)
-    .post(OrcidConfig.authPath)
-    .reply(200, { access_token: 'test_token' });
-});
-
 afterEach(() => {
   // Clean up all mocks after each test
   nock.cleanAll();
@@ -36,21 +29,24 @@ afterEach(() => {
 
 describe('Authorizer', () => {
   let authorizer: InstanceType<typeof Authorizer>;
+  const context = buildContext(logger);
 
   beforeEach(() => {
     mockPost.mockClear();
 
-    authorizer = new Authorizer();
+    authorizer = new Authorizer(context);
   });
 
-  it('should encode credentials and call authenticate method', async () => {
-    const mockResponse = { access_token: 'test_token' };
+  it('uses client credentials for public lookups and tracks the returned expiry', async () => {
+    const mockResponse = { access_token: 'test_token', expires_in: 3600 };
     mockPost.mockResolvedValue(mockResponse);
     await authorizer.authenticate();
 
-    expect(mockPost).toHaveBeenCalledWith(`/oauth/token`);
-    expect(authorizer.oauth2Token).toBe('test_token');
-    expect(logger.info).toHaveBeenCalledWith('Authenticating with ORCID API');
+    expect(mockPost).toHaveBeenCalledWith(OrcidConfig.tokenPath, expect.objectContaining({
+      body: expect.stringContaining('grant_type=client_credentials')
+    }));
+    expect(authorizer.accessToken).toBe('test_token');
+    expect(authorizer.hasExpired()).toBe(false);
   });
 
   it('should check token expiration', () => {
@@ -62,32 +58,28 @@ describe('Authorizer', () => {
 
   it('should correctly set request headers in willSendRequest', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const request: any = { headers: {}, body: '' };
+    const request: any = { headers: {} };
 
     authorizer.willSendRequest('/oauth2/token', request);
 
     expect(request.headers['content-type']).toBe('application/x-www-form-urlencoded');
-    const body = [
-      `grant_type=client_credentials`,
-      `scope=${OrcidConfig.readOnlyScope}`,
-      `client_id=${OrcidConfig.clientId}`,
-      `client_secret=${OrcidConfig.clientSecret}`
-    ];
-    expect(request.body).toContain(body.join('&'));
+    expect(request.body).toBeUndefined();
   });
 });
 
 describe('OrcidAPI', () => {
   let orcidAPI: InstanceType<typeof OrcidAPI>;
   let mockAuthorizer: InstanceType<typeof Authorizer>;
+  const context = buildContext(logger);
 
   beforeEach(() => {
     mockGet.mockClear();
 
-    mockAuthorizer = new Authorizer();
+    mockAuthorizer = new Authorizer(context);
 
-    // Initialize DMPToolAPI
-    orcidAPI = new OrcidAPI({ cache: {} as KeyvAdapter, authorizer: mockAuthorizer });
+    orcidAPI = new OrcidAPI({ cache: {} as KeyvAdapter, context });
+    // The authorizer is private, so install our mock instance for header tests.
+    Object.assign(orcidAPI, { authorizer: mockAuthorizer });
   });
 
   describe('willSendRequest', () => {
@@ -98,14 +90,14 @@ describe('OrcidAPI', () => {
       // Mock token expiration and authentication
       jest.spyOn(mockAuthorizer, 'hasExpired').mockReturnValue(true);
       jest.spyOn(mockAuthorizer, 'authenticate').mockResolvedValue(undefined);
-      mockAuthorizer.oauth2Token = 'new_test_token';
+      mockAuthorizer.accessToken = 'new_test_token';
 
       await orcidAPI.willSendRequest('/affiliations', request);
 
       expect(mockAuthorizer.authenticate).toHaveBeenCalled();
       expect(request.headers['authorization']).toBe('Bearer new_test_token');
-      expect(request.headers['content-type']).toBe('application/orcid+json');
-      expect(request.headers['accept']).toBe('application/orcid+json');
+      expect(request.headers['content-type']).toBe('application/vnd.orcid+json');
+      expect(request.headers['accept']).toBe('application/vnd.orcid+json');
     });
   });
 
@@ -161,8 +153,8 @@ describe('OrcidAPI', () => {
       const result = await orcidAPI.getPerson(context, orcid, 'Testing');
 
       expect(mockGet).toHaveBeenCalledTimes(2);
-      expect(mockGet).toHaveBeenNthCalledWith(1, `v3.0/${orcid}`);
-      expect(mockGet).toHaveBeenNthCalledWith(2, `v3.0/${orcid}/employments`);
+      expect(mockGet).toHaveBeenNthCalledWith(1, orcid);
+      expect(mockGet).toHaveBeenNthCalledWith(2, `${orcid}/employments`);
       expect(result).toEqual({
         givenName: "Joe",
         surName: "Tester",

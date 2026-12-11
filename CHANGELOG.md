@@ -1,8 +1,11 @@
 # DMP Tool Apollo Server Change Log
 
-## v1.1.0
+## v0.1.0
 
 ### Added
+- Added resolver and schema to allow external OAuth connection info to be fetched and revoked
+- Added `ExternalOauthConnections` model
+- Added a new table to store OAuth access tokens for external systems
 - Added `TEMPLATE_CUSTOMIZER` and `PLAN_AFFILIATION` to the `GuidanceSourceType` enum (GraphQL schema change), for guidance from the organization that customized the template a plan was created from and from the organization the plan was created for (`plans.affiliationId`), when that isn't the user's organization [#639]
 - Added `tags` to the `VersionedQuestion` type (GraphQL schema change), resolved from `versionedQuestionTags`, so the UI can show a published question's tag guidance, such as in the template customization preview, now that tags are set on questions rather than sections [#654]
 - Added the `publishedFunderTemplates(term, paginationOptions)` query for the public Funder Requirements page. It does not require a login, and returns the active, published, `PUBLIC` versioned Templates whose owner affiliation has `funder` set to `true`, plus the active, published default Template if it is also `PUBLIC`. (The old DMP Tool listed the default Template whatever its visibility, but this page does not require a login.) Each `FunderTemplateSearchResult` has only public fields and a `links(linkType)` field with the funder and sample plan links captured when the Template was published. Since these links are now public, the `VersionedTemplateLink` type no longer exposes the `createdById` and `modifiedById` user ids (they are still stored). Offset pagination can sort by `vt.name`, `a.displayName` or `vt.modified`; any other sort field or direction is ignored, because they are added to the SQL as-is [#653]

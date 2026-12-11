@@ -452,7 +452,7 @@ export class ProjectCollaborator extends Collaborator {
 
       } else {
         // Finally, call the ORCID API to get the person's details
-        const orcidAPI: OrcidAPI = new OrcidAPI({ cache: context.cache });
+        const orcidAPI: OrcidAPI = new OrcidAPI({ cache: context.cache, context });
         const orcidData: OrcidPerson = await orcidAPI.getPerson(context, orcidId, reference);
 
         if (isNullOrUndefined(orcidData)) {

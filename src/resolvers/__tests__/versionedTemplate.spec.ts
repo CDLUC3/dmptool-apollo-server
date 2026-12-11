@@ -35,6 +35,7 @@ const { FunderTemplateSearchResult } = await import("../../models/VersionedTempl
 const { TemplateLinkType } = await import("../../models/TemplateLink.js");
 const { VersionedTemplateLink } = await import("../../models/VersionedTemplateLink.js");
 const { UserRole } = await import("../../models/User.js");
+const { Template } = await import("../../models/Template.js");
 
 let testServer: ApolloServer;
 
@@ -202,5 +203,32 @@ describe('publishedFunderTemplates', () => {
     expect(result.errors[0].message).toContain(`Cannot query field "${field}" on type "VersionedTemplateLink"`);
     expect(searchSpy).not.toHaveBeenCalled();
     expect(findSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('VersionedTemplate chained resolvers', () => {
+  // The chained resolver, called directly with the parent it is given
+  const chained = (resolvers as any).VersionedTemplate;
+
+  // A published template whose editable template has since been deleted keeps a NULL templateId
+  it('template returns null when the published template has no editable template', async () => {
+    const context = buildContext(logger, null, null);
+    const findById = jest.spyOn(Template, 'findById').mockResolvedValue(undefined);
+
+    const result = await chained.template({ templateId: null }, {}, context);
+
+    expect(result).toBeNull();
+    expect(findById).not.toHaveBeenCalled();
+  });
+
+  it('template looks up the editable template by its id', async () => {
+    const context = buildContext(logger, null, null);
+    const template = new Template({ id: 12, name: 'Example template' });
+    const findById = jest.spyOn(Template, 'findById').mockResolvedValue(template);
+
+    const result = await chained.template({ templateId: 12 }, {}, context);
+
+    expect(result).toBe(template);
+    expect(findById).toHaveBeenCalledWith(expect.any(String), context, 12);
   });
 });

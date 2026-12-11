@@ -50,7 +50,7 @@ interface VersionedCustomQuestionOptions {
 
 export class VersionedCustomQuestion extends MySqlModel {
   public versionedTemplateCustomizationId: number;
-  public customQuestionId: number;
+  public customQuestionId: number | null;
   public versionedSectionType: PinnedSectionTypeEnum;
   public versionedSectionId: number;
   public pinnedVersionedQuestionType?: PinnedQuestionTypeEnum;

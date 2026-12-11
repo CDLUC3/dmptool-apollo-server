@@ -23,8 +23,8 @@ export const typeDefs = gql`
     "Errors associated with the Object"
     errors: VersionedGuidanceGroupErrors
 
-    "The GuidanceGroup this is a snapshot of"
-    guidanceGroupId: Int!
+    "The GuidanceGroup this is a snapshot of, or null when that guidance group has since been deleted"
+    guidanceGroupId: Int
     "The version number of this snapshot"
     version: Int
     "Whether this is a best practice VersionedGuidanceGroup"

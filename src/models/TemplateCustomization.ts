@@ -560,8 +560,8 @@ export class TemplateCustomizationOverview {
  * `migrationStatus` is set to `ORPHANED`. If it has not been republished, the
  * `migrationStatus` is set to `OK`.
  *
- * When this object is deleted, all child objects and related versions will also
- * be deleted due to the `ON DELETE CASCADE` constraints in the database.
+ * When this object is deleted, all child objects will also be deleted due to the
+ * `ON DELETE CASCADE` constraints in the database. Its published versions are kept.
  */
 export class TemplateCustomization extends MySqlModel {
   // Pointer to the affiliation that owns this customization
@@ -821,20 +821,27 @@ export class TemplateCustomization extends MySqlModel {
     if (!this.id) {
       // Cannot delete it if it hasn't been saved yet!
       this.addError('general', 'Customization has never been saved');
+    } else if (await VersionedTemplateCustomization.hasAssociatedPlans(ref, context, this.id)) {
+      // Plans written on a published version keep that version, so the customization they came
+      // from can't be removed from under them
+      this.addError('general', 'Customization is used by plans, unpublish it instead');
     } else {
       const original: TemplateCustomization = await TemplateCustomization.findById(
         ref,
         context,
         this.id
       );
-      const result: boolean = await TemplateCustomization.delete(
-        context,
-        TemplateCustomization.tableName,
-        this.id,
-        ref
-      );
-      if (result) {
-        return original;
+      // The published versions are kept, so take them out of use first
+      if (await VersionedTemplateCustomization.deactivateAll(ref, context, this.id)) {
+        const result: boolean = await TemplateCustomization.delete(
+          context,
+          TemplateCustomization.tableName,
+          this.id,
+          ref
+        );
+        if (result) {
+          return original;
+        }
       }
     }
     if (!this.hasErrors()) {

@@ -8,7 +8,7 @@ import { isNullOrUndefined } from "../utils/helpers.js";
  */
 export class VersionedSectionCustomization extends MySqlModel {
   public versionedTemplateCustomizationId: number;
-  public sectionCustomizationId: number;
+  public sectionCustomizationId: number | null;
   public versionedSectionId: number;
   public guidance?: string;
 

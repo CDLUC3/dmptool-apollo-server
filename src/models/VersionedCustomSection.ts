@@ -9,6 +9,8 @@ import { PinnedSectionTypeEnum } from "./CustomSection.js";
  */
 export class VersionedCustomSection extends MySqlModel {
   public versionedTemplateCustomizationId: number;
+  // The editable custom section's id. It is kept when that section is deleted, as plans find
+  // this copy by it, so it can point at a section that no longer exists
   public customSectionId: number;
   public pinnedVersionedSectionType?: PinnedSectionTypeEnum;
   public pinnedVersionedSectionId?: number;

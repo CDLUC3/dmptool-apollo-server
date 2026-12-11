@@ -74,6 +74,7 @@ import { VersionedCustomQuestion } from "../models/VersionedCustomQuestion.js";
 import { Answer } from "../models/Answer.js";
 import { VersionedSection } from "../models/VersionedSection.js";
 import { VersionedCustomSection } from "../models/VersionedCustomSection.js";
+import { PinnedSectionTypeEnum } from "../models/CustomSection.js";
 import { VersionedTemplate } from "../models/VersionedTemplate.js";
 import {
   filterGuidanceByTags,
@@ -1230,9 +1231,9 @@ export async function getPlanSectionsAndQuestions(
       for (const q of sortedCustom) {
         let customSectionGuidance: string;
 
-        // If the parent section has guidance, grab it so we can add it to the
-        // question's guidance
-        if (q.customQuestionId) {
+        // If the question sits in a custom section that has guidance, grab it so we can add it
+        // to the question's guidance
+        if (q.versionedSectionType === PinnedSectionTypeEnum.CUSTOM) {
           const parentSection: VersionedCustomSection | undefined = customSectionById.get(q.versionedSectionId);
           if (parentSection?.guidance) {
             customSectionGuidance = parentSection.guidance;

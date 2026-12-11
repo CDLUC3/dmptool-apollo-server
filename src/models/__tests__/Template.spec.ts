@@ -17,9 +17,12 @@ const { buildMockContextWithToken } = await import('../../__mocks__/context.js')
 const { logger } = await import('../../logger.js');
 const { Template, TemplateSearchResult, TemplateVisibility } = await import("../Template.js");
 const { TemplateCollaborator } = await import('../Collaborator.js');
+const { VersionedTemplate } = await import('../VersionedTemplate.js');
 const { defaultLanguageId } = await import('../Language.js');
 const { getRandomEnumValue } = await import('../../__tests__/helpers.js');
 const { generalConfig } = await import('../../config/generalConfig.js');
+const { MySqlModel } = await import('../MySqlModel.js');
+const { PaginationType } = await import('../../types/general.js');
 
 let context;
 
@@ -98,7 +101,7 @@ describe('TemplateSearchResult', () => {
         sortField: 't.modified',
         sortDir: 'DESC',
         countField: 't.id',
-        cursorField: 't.id',
+        cursorField: TemplateSearchResult.modifiedCursorField,
         availableSortFields: sortFields,
       };
       expect(localPaginationQuery).toHaveBeenCalledTimes(1);
@@ -111,6 +114,42 @@ describe('TemplateSearchResult', () => {
       expect(hydrationSql).toContain('t.id IN (/* PAGE_IDS */)');
       expect(actualOptions).toMatchObject(opts);
       expect(result).toEqual([templateSearchResult]);
+    });
+
+    it('uses a cursor built from the modified date and id so the most recently modified are first', async () => {
+      localPaginationQuery.mockResolvedValueOnce([templateSearchResult]);
+      await TemplateSearchResult.findByAffiliationIdAndTerm('Test', context, templateSearchResult.ownerId, null);
+
+      const actualOptions = localPaginationQuery.mock.calls[0][4];
+      expect(actualOptions.sortField).toEqual('t.modified');
+      expect(actualOptions.sortDir).toEqual('DESC');
+      expect(actualOptions.cursorField).toContain('t.modified');
+      expect(actualOptions.cursorField).toContain('LPAD(t.id, 12');
+    });
+
+    it('orders the cursor paginated selection query by the modified date cursor', async () => {
+      // Use the real pagination helper so we can verify the generated ORDER BY clause
+      Template.queryWithOptimizedPagination = MySqlModel.queryWithOptimizedPagination;
+      const querySpy = jest.spyOn(MySqlModel, 'query')
+        .mockResolvedValueOnce([{ totalCount: 1 }])
+        .mockResolvedValueOnce([{ id: templateSearchResult.id, cursorId: '2026-01-01 00:00:00-000000000001' }])
+        .mockResolvedValueOnce([templateSearchResult]);
+
+      const result = await TemplateSearchResult.findByAffiliationIdAndTerm(
+        'Test',
+        context,
+        templateSearchResult.ownerId,
+        null,
+        { type: PaginationType.CURSOR, cursor: '2026-02-01 00:00:00-000000000009', limit: 10 },
+      );
+
+      const selectionSql = querySpy.mock.calls[1][1] as string;
+      expect(selectionSql).toContain(`${TemplateSearchResult.modifiedCursorField} AS cursorId`);
+      expect(selectionSql).toContain(`AND ${TemplateSearchResult.modifiedCursorField} <= ?`);
+      expect(selectionSql).toContain('ORDER BY cursorId DESC, id DESC');
+      expect(querySpy.mock.calls[1][2]).toContain('2026-02-01 00:00:00-000000000009');
+      expect(result.items).toEqual([templateSearchResult]);
+      expect(result.nextCursor).toBeNull();
     });
 
     it('returns an empty array if there are no matching TemplateSearchResults', async () => {
@@ -441,6 +480,7 @@ describe('Template', () => {
 
   describe('delete', () => {
     let template;
+    let deactivate;
 
     beforeEach(() => {
       template = new Template({
@@ -449,6 +489,8 @@ describe('Template', () => {
         ownerId: casual.url,
         name: casual.sentence,
       });
+      // Its published versions can be taken out of use, unless a test says otherwise
+      deactivate = jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(true);
     })
 
     it('returns null if the Template has no id', async () => {
@@ -475,6 +517,28 @@ describe('Template', () => {
       const result = await template.delete(context);
       expect(result).toBeInstanceOf(Template);
       expect(result.errors).toEqual({});
+    });
+
+    // The published versions are kept when the template is deleted, so they are taken out of
+    // use first. A template with no versions passes too: the update ran and touched nothing
+    it('takes the published versions out of use before deleting', async () => {
+      const deleteQuery = jest.spyOn(Template, 'delete').mockResolvedValue(true);
+      jest.spyOn(Template, 'findById').mockResolvedValue(template);
+
+      const result = await template.delete(context);
+
+      expect(result).toBe(template);
+      expect(deactivate).toHaveBeenCalledWith('Template.delete', context, template.id);
+      expect(deactivate.mock.invocationCallOrder[0]).toBeLessThan(deleteQuery.mock.invocationCallOrder[0]);
+    });
+
+    it('does not delete when the versions can\'t be taken out of use', async () => {
+      deactivate.mockResolvedValue(false);
+      const deleteQuery = jest.spyOn(Template, 'delete').mockResolvedValue(true);
+      jest.spyOn(Template, 'findById').mockResolvedValue(template);
+
+      expect(await template.delete(context)).toBe(null);
+      expect(deleteQuery).not.toHaveBeenCalled();
     });
   });
 

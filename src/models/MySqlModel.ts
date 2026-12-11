@@ -451,6 +451,12 @@ export class MySqlModel {
   }
 
 
+  // Whether an INSERT, UPDATE or DELETE ran. query returns an empty list when the statement
+  // failed, and one result when it ran, also when it touched no rows
+  static statementRan(result: unknown): boolean {
+    return Array.isArray(result) && result.length > 0;
+  }
+
   // Execute a SQL delete
   //    - apolloContext:   The Apollo server context
   //    - table:           The SQL table name

@@ -397,9 +397,17 @@ export const resolvers: Resolvers = {
 
                 return updated;
               } else {
-                // No plans associated, safe to delete the template
-                const deleted = await templateInstance.delete(context);
-                if (!deleted) {
+                // No plans associated, safe to delete the template. The delete takes its
+                // published versions out of use first, so it runs in a transaction: if the
+                // delete fails, they stay as they were
+                try {
+                  await context.dataSources.sqlDataSource.withTransaction(context, async () => {
+                    if (!(await templateInstance.delete(context))) {
+                      throw new Error('Template was not deleted');
+                    }
+                  });
+                } catch {
+                  // withTransaction has logged the failure and rolled back
                   templateInstance.addError('general', 'Unable to delete Template');
                 }
                 return templateInstance;

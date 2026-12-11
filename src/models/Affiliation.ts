@@ -1,5 +1,7 @@
 import { MyContext } from "../context.js";
 import { MySqlModel } from "./MySqlModel.js";
+import { VersionedGuidanceGroup } from "./VersionedGuidanceGroup.js";
+import { VersionedTemplate } from "./VersionedTemplate.js";
 import { isNullOrUndefined, randomHex, validateURL } from "../utils/helpers.js";
 import { PaginatedQueryResults, PaginationOptions, PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
 import { prepareObjectForLogs } from "../logger.js";
@@ -252,13 +254,26 @@ export class Affiliation extends MySqlModel {
     return this;
   }
 
-  // Delete this record (will cascade delate all associated AffiliationLinks and AffiliaitonEmailDomains)
+  // Delete this record (will cascade delete all associated AffiliationLinks, AffiliationEmailDomains,
+  // templates and guidance groups). The published versions of its templates and guidance are
+  // kept, so they are taken out of use first. Throws when that or the delete fails, so that a
+  // caller's transaction puts them back
   async delete(context: MyContext): Promise<Affiliation> {
+    const ref = 'Affiliation.delete';
     if (this.uri) {
-      const result = await Affiliation.delete(context, this.tableName, this.id, 'Affiliation.delete');
-      if (result) {
+      // Plans keep the published template version they were written on, so the affiliation that
+      // owns the template can't be removed from under them
+      if (await VersionedTemplate.hasAssociatedPlansByOwner(ref, context, this.uri)) {
+        this.addError('general', 'Affiliation has templates that plans use');
         return this;
       }
+      const deleted = await VersionedTemplate.deactivateByOwner(ref, context, this.uri)
+        && await VersionedGuidanceGroup.deactivateByAffiliationId(ref, context, this.uri)
+        && await Affiliation.delete(context, this.tableName, this.id, ref);
+      if (!deleted) {
+        throw new Error('Affiliation was not deleted');
+      }
+      return this;
     }
     return null;
   }

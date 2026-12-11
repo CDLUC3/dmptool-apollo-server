@@ -7,7 +7,7 @@ import { isNullOrUndefined, removeNullAndUndefinedFromJSON } from "../utils/help
 export class VersionedQuestion extends MySqlModel {
   public versionedTemplateId: number;
   public versionedSectionId: number;
-  public questionId: number;
+  public questionId: number | null;
   public json: string;
   public questionText: string;
   public requirementText?: string;

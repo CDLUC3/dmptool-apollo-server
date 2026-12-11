@@ -290,10 +290,11 @@ describe('VersionedTemplateCustomization', () => {
 
       const result = await instance.unpublishOtherVersions('test-ref', mockContext);
 
+      // Every version of the customization (10) but this one (1)
       expect(VersionedTemplateCustomization.query).toHaveBeenCalledWith(
         mockContext,
-        expect.stringContaining('UPDATE versionedTemplateCustomizations SET active = 0'),
-        ['1', '10'],
+        expect.stringMatching(/UPDATE versionedTemplateCustomizations SET active = 0\s+WHERE templateCustomizationId = \? AND id != \?$/),
+        ['10', '1'],
         'test-ref',
       );
       expect(result).toBe(true);
@@ -308,6 +309,74 @@ describe('VersionedTemplateCustomization', () => {
       const result = await instance.unpublishOtherVersions('test-ref', mockContext);
 
       expect(result).toBe(false);
+    });
+  });
+
+  describe('deactivateAll', () => {
+    // Every published version of a customization is taken out of use, as when it is deleted
+    it('should make every version of the customization inactive', async () => {
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue([{ affectedRows: 2 }]);
+
+      const result = await VersionedTemplateCustomization.deactivateAll('test-ref', mockContext, 5);
+
+      expect(VersionedTemplateCustomization.query).toHaveBeenCalledWith(
+        mockContext,
+        expect.stringMatching(/UPDATE versionedTemplateCustomizations SET active = 0\s+WHERE templateCustomizationId = \?$/),
+        ['5'],
+        'test-ref',
+      );
+      expect(result).toBe(true);
+    });
+
+    // query returns an empty list when the statement failed
+    it('should say when the update did not run', async () => {
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue([]);
+      expect(await VersionedTemplateCustomization.deactivateAll('test-ref', mockContext, 5)).toBe(false);
+
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue(undefined);
+      expect(await VersionedTemplateCustomization.deactivateAll('test-ref', mockContext, 5)).toBe(false);
+    });
+
+    it('should leave one version alone when asked to', async () => {
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue([{ affectedRows: 1 }]);
+
+      await VersionedTemplateCustomization.deactivateAll('test-ref', mockContext, 5, 9);
+
+      expect(VersionedTemplateCustomization.query).toHaveBeenCalledWith(
+        mockContext,
+        expect.stringMatching(/WHERE templateCustomizationId = \? AND id != \?$/),
+        ['5', '9'],
+        'test-ref',
+      );
+    });
+  });
+
+  describe('hasAssociatedPlans', () => {
+    // A plan is written on a published version of the customization
+    it('should return true when a plan is written on one of its versions', async () => {
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue([{ id: 3 }]);
+
+      const result = await VersionedTemplateCustomization.hasAssociatedPlans('test-ref', mockContext, 5);
+
+      expect(VersionedTemplateCustomization.query).toHaveBeenCalledWith(
+        mockContext,
+        expect.stringMatching(/JOIN versionedTemplateCustomizations AS vtc ON p\.versionedTemplateCustomizationId = vtc\.id/),
+        ['5'],
+        'test-ref',
+      );
+      expect(result).toBe(true);
+    });
+
+    it('should return false when no plan is written on it', async () => {
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue([]);
+
+      expect(await VersionedTemplateCustomization.hasAssociatedPlans('test-ref', mockContext, 5)).toBe(false);
+    });
+
+    it('should return false when the query returns nothing', async () => {
+      jest.spyOn(VersionedTemplateCustomization, 'query').mockResolvedValue(null);
+
+      expect(await VersionedTemplateCustomization.hasAssociatedPlans('test-ref', mockContext, 5)).toBe(false);
     });
   });
 

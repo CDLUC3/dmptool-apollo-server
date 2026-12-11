@@ -8,7 +8,7 @@ import { isNullOrUndefined } from "../utils/helpers.js";
  */
 export class VersionedQuestionCustomization extends MySqlModel {
   public versionedTemplateCustomizationId: number;
-  public questionCustomizationId: number;
+  public questionCustomizationId: number | null;
   public versionedQuestionId: number;
   public guidanceText?: string;
   public sampleText?: string;

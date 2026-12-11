@@ -73,7 +73,7 @@ import type { MyContext } from "../../context.js";
 const { typeDefs } = await import("../../schema.js");
 const { resolvers } = await import("../../resolver.js");
 const { logger } = await import("../../logger.js");
-const { buildContext, mockToken } = await import("../../__mocks__/context.js");
+const { buildContext, mockToken, passThroughTransaction } = await import("../../__mocks__/context.js");
 const { Template } = await import("../../models/Template.js");
 const { VersionedTemplate } = await import("../../models/VersionedTemplate.js");
 const { UserRole } = await import("../../models/User.js");
@@ -124,8 +124,11 @@ afterEach(() => {
 
 describe('archiveTemplate mutation', () => {
   let template: InstanceType<typeof Template>;
+  let withTransaction: jest.Mock;
 
   beforeEach(() => {
+    withTransaction = passThroughTransaction();
+
     query = `
       mutation ArchiveTemplate($templateId: Int!) {
         archiveTemplate(templateId: $templateId) {
@@ -162,7 +165,7 @@ describe('archiveTemplate mutation', () => {
     jest.spyOn(VersionedTemplate, 'hasAssociatedPlans').mockResolvedValue(true);
 
     // Mock deactivateByTemplateId
-    jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(undefined);
+    jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(true);
 
     // Mock the update to return the unpublished template
     const updatedTemplate = new Template({
@@ -194,8 +197,7 @@ describe('archiveTemplate mutation', () => {
     // Mock hasAssociatedPlans to return false
     jest.spyOn(VersionedTemplate, 'hasAssociatedPlans').mockResolvedValue(false);
 
-    // Mock deactivateByTemplateId (should not be called)
-    const deactivateSpy = jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(undefined);
+    const deactivateSpy = jest.spyOn(VersionedTemplate, 'deactivateByTemplateId').mockResolvedValue(true);
 
     // Mock the delete to return the deleted template
     jest.spyOn(Template.prototype, 'delete').mockResolvedValue(template);
@@ -210,7 +212,13 @@ describe('archiveTemplate mutation', () => {
 
     // Verify that delete was called instead of update
     expect(Template.prototype.delete).toHaveBeenCalledTimes(1);
+    // The model takes its published versions out of use; the resolver gives it a transaction,
+    // which is kept
     expect(deactivateSpy).not.toHaveBeenCalled();
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(withTransaction.mock.invocationCallOrder[0])
+      .toBeLessThan((Template.prototype.delete as jest.Mock).mock.invocationCallOrder[0]);
+    await expect(withTransaction.mock.results[0].value).resolves.toBeUndefined();
   });
 
   it('returns an error if the template update fails', async () => {
@@ -258,7 +266,24 @@ describe('archiveTemplate mutation', () => {
     expect(result.body.kind).toEqual('single');
     expect(result.body.singleResult.errors).toBeUndefined();
     expect(result.body.singleResult.data.archiveTemplate).toBeTruthy();
-    expect(result.body.singleResult.data.archiveTemplate.errors.general).toBeTruthy();
+    expect(result.body.singleResult.data.archiveTemplate.errors.general).toEqual('Unable to delete Template');
+    // The transaction fails, so the versions made inactive for the delete go back to how they were
+    await expect(withTransaction.mock.results[0].value).rejects.toThrow('Template was not deleted');
+  });
+
+  // The database refuses to delete a template that still has links, and the model throws
+  it('returns an error, and undoes its work, if the template delete throws', async () => {
+    jest.spyOn(Template, 'findById').mockResolvedValue(template);
+    jest.spyOn(VersionedTemplate, 'hasAssociatedPlans').mockResolvedValue(false);
+    jest.spyOn(Template.prototype, 'delete').mockRejectedValue(new TypeError('boom'));
+
+    const variables = { templateId };
+    const result = await executeQuery(query, variables, adminToken);
+
+    expect(result.body.kind).toEqual('single');
+    expect(result.body.singleResult.errors).toBeUndefined();
+    expect(result.body.singleResult.data.archiveTemplate.errors.general).toEqual('Unable to delete Template');
+    await expect(withTransaction.mock.results[0].value).rejects.toThrow('boom');
   });
 
   it('returns an error when user is not an admin', async () => {

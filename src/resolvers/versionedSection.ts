@@ -105,6 +105,8 @@ export const resolvers: Resolvers = {
   VersionedSection: {
     // Chained resolver to fetch the Section related to VersionedSection
     section: async (parent: VersionedSection, _, context: MyContext): Promise<Section> => {
+      // A published section keeps no link once its editable section is deleted
+      if (isNullOrUndefined(parent.sectionId)) return null;
       return await Section.findById('VersionedSection resolver', context, parent.sectionId);
     },
     // Chained resolver to fetch the versionedTemplate that the VersionedSection belongs to
@@ -113,6 +115,7 @@ export const resolvers: Resolvers = {
     },
     // Chained resolver to fetch the Tags belonging to VersionedSection
     tags: async (parent: VersionedSection, _, context: MyContext): Promise<Tag[]> => {
+      if (isNullOrUndefined(parent.sectionId)) return [];
       return await Tag.findBySectionId('updateSection resolver', context, parent.sectionId);
     },
     // Chained resolver to return the VersionedQuestions associated with this VersionedSection

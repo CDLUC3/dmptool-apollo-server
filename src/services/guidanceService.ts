@@ -1040,11 +1040,10 @@ export async function getAffiliationsWithGuidanceForTemplate(
         FROM guidanceGroups gg
         INNER JOIN versionedGuidanceGroups vgg ON vgg.guidanceGroupId = gg.id
         INNER JOIN versionedGuidance vg ON vg.versionedGuidanceGroupId = vgg.id
-        INNER JOIN guidance g ON g.id = vg.guidanceId
         WHERE vgg.active = 1
           AND vg.tagId IN (${tagPlaceholders})
-          AND g.guidanceText IS NOT NULL
-          AND g.guidanceText != ''
+          AND vg.guidanceText IS NOT NULL
+          AND vg.guidanceText != ''
       `;
 
       const values = sectionTagIds.map(id => id.toString());
@@ -1213,6 +1212,7 @@ export async function getRelevantGuidanceForPlan(
           JOIN versionedGuidance AS vg ON vg.versionedGuidanceGroupId = vgg.id
             JOIN tags AS t ON t.id = vg.tagId
     WHERE pg.planId = ? AND pg.userId = ? AND vgg.bestPractice != 1
+      AND vgg.active = 1
       AND pg.affiliationId NOT IN (?, ?, ?)
       AND vg.tagId IN (${placeholders});
   `;

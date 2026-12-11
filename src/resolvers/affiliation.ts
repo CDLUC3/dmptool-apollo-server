@@ -142,7 +142,21 @@ export const resolvers: Resolvers = {
         context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
         throw InternalServerError();
       }
-    }
+    },
+
+    /**
+     * Participating affiliations are those that are managed by the DMPTool and
+     * that manage their own templates, users, guidance, etc.
+     */
+    participatingAffiliations: async (_, __, context: MyContext): Promise<Affiliation[]> => {
+      const reference = 'participatingAffiliations resolver';
+      try {
+        return await Affiliation.findAllParticipating(reference, context);
+      } catch (err) {
+        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
+        throw InternalServerError();
+      }
+    },
   },
 
   Mutation: {

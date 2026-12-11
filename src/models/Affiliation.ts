@@ -337,6 +337,19 @@ export class Affiliation extends MySqlModel {
     const results = await Affiliation.query(context, sql, [entityId?.toLowerCase()?.trim()], reference);
     return Array.isArray(results) && results.length > 0 ? this.processResult(results[0]) : null;
   }
+
+  /**
+   * Returns all the participating affiliations (those that are managed) in the system
+   *
+   * @param reference - A reference string for logging purposes.
+   * @param context - The MyContext object containing the database connection and logger.
+   * @returns A promise that resolves to an array of Affiliation objects.
+   */
+  static async findAllParticipating(reference: string, context: MyContext): Promise<Affiliation[]> {
+    const sql = 'SELECT * FROM affiliations WHERE managed = 1 ORDER BY displayName ASC';
+    const results = await Affiliation.query(context, sql, [], reference);
+    return Array.isArray(results) && results.length > 0 ? results.map((r) => this.processResult(r)) : [];
+  }
 }
 
 // A pared down version of the full Affiliation object. This type is returned by

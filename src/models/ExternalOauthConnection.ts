@@ -20,6 +20,28 @@ export class ExternalOauthConnection extends MySqlModel {
 
   public static tableName = 'externalOauthConnections';
 
+  private decryptToken = (secret: string, payload: string): string => {
+    const [ivB64, tagB64, dataB64] = payload.split(':');
+    if (!ivB64 || !tagB64 || !dataB64) {
+      throw new Error('Invalid encrypted token format');
+    }
+
+    const key = deriveKey(secret);
+    const iv = Buffer.from(ivB64, 'base64');
+    const authTag = Buffer.from(tagB64, 'base64');
+    const encrypted = Buffer.from(dataB64, 'base64');
+
+    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+    decipher.setAuthTag(authTag);
+
+    const decrypted = Buffer.concat([
+      decipher.update(encrypted),
+      decipher.final(),
+    ]);
+
+    return decrypted.toString('utf8');
+  }
+
   /**
    * Creates a new instance of the ExternalOauthConnection class.
    *

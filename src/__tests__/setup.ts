@@ -121,9 +121,11 @@ jest.mock('../config/orcidConfig.js', () => ({
     salt: "test-orcid-salt",
     baseApiUrl: "http://pub.sandbox.orcid.org/",
     baseAuthUrl: "http://sandbox.orcid.org/",
-    authPath: "/oauth/token",
+    tokenPath: "/oauth/token",
     apiPath: "/v3.0/",
     readOnlyScope: "/read-public",
+    readLimitedScope: "/read-limited",
+    updateScope: "/activities/update",
   }
 }));
 

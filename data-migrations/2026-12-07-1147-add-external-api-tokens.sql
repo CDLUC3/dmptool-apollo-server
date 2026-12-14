@@ -4,7 +4,7 @@
 CREATE TABLE externalOauthConnections (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   userId BIGINT UNSIGNED NOT NULL,
-  externalServiceName VARCHAR(255) NOT NULL,
+  externalServiceName VARCHAR(255) NOT NULL UNIQUE,
   accessToken VARCHAR(255) NOT NULL,
   refreshToken VARCHAR(255),
   expiresAt DATETIME NULL,

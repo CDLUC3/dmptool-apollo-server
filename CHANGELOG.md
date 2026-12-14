@@ -203,6 +203,7 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated the publish plan resolver to add the work to the primary owner's ORCID record
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now
 - Published versions are no longer deleted when the record they came from is deleted. The link back is set to `NULL` instead, except for published custom sections, which keep their `customSectionId` because plans use it. Templates copied from a deleted template are kept too. `questionId`, `customQuestionId` and `guidanceGroupId` are now nullable in the GraphQL schema

@@ -74,7 +74,7 @@ export class Authorizer extends RESTDataSource {
    * @throws {OrcidApiError} If the authentication request fails.
    */
   async authenticate(): Promise<void> {
-    // If the accessToken has expired and a refreshToken is available, refresh the token
+    // If the user has a stored authorization tokens and the accessToken has expired
     if (this.hasExpired() && this.externalOauthConnection && this.externalOauthConnection.refreshToken) {
       this.context.logger.info('Refreshing external ORCID tokens for user');
       const refreshToken = this.externalOauthConnection.refreshToken;
@@ -98,7 +98,8 @@ export class Authorizer extends RESTDataSource {
 
       }
     } else if (!this.externalOauthConnection) {
-      // Public lookups use the application's client credentials.
+      // Otherwise we want to do a public ORCID id lookup, so request an access
+      // token using the client credentials flow
       this.context.logger.info(`Authenticating with ORCID API for scope: ${this.scope}`);
       const response = await this.post(OrcidConfig.tokenPath, {
         body: new URLSearchParams({
@@ -111,6 +112,8 @@ export class Authorizer extends RESTDataSource {
       if (!response?.access_token || typeof response.expires_in !== 'number' || response.expires_in <= 0) {
         throw new OrcidApiError('ORCID returned an invalid client credentials token response');
       }
+
+      // Update the in-memory access token and expiry time
       this.accessToken = response.access_token;
       this.expiry = new Date(Date.now() + response.expires_in * 1000);
     } else {
@@ -180,8 +183,7 @@ export class Authorizer extends RESTDataSource {
   }
 
   /**
-   * Override the willSendRequest method to set the content type and request body for
-   * the ORCID API token endpoint.
+   * Override the willSendRequest method to set the content type
    *
    * @param _path - The path of the request being sent.
    * @param request - The request object that will be sent.

@@ -7,12 +7,12 @@ verifyCriticalEnvVariable('ORCID_API_BASE_URL');
 verifyCriticalEnvVariable('ORCID_AUTH_BASE_URL');
 verifyCriticalEnvVariable('ORCID_API_PATH');
 verifyCriticalEnvVariable('ORCID_TOKEN_PATH');
-verifyCriticalEnvVariable('ORCID_PEPPER_SECRET');
+verifyCriticalEnvVariable('ORCID_SALT');
 
 export const OrcidConfig = {
   clientId: process.env.ORCID_CLIENT_ID,
   clientSecret: process.env.ORCID_CLIENT_SECRET,
-  pepperSecret: process.env.ORCID_PEPPER_SECRET,
+  salt: process.env.ORCID_SALT ?? 'default-orcid-salt',
 
   baseAuthUrl: process.env.ORCID_AUTH_BASE_URL ?? 'https://sandbox.orcid.org',
   tokenPath: process.env.ORCID_TOKEN_PATH ?? '/oauth/token',

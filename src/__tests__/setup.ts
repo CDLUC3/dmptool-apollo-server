@@ -118,6 +118,7 @@ jest.mock('../config/orcidConfig.js', () => ({
   OrcidConfig: {
     clientId: "DUMMY_CLIENT_ID",
     clientSecret: "DUMMY_CLIENT_SECRET",
+    salt: "test-orcid-salt",
     baseApiUrl: "http://pub.sandbox.orcid.org/",
     baseAuthUrl: "http://sandbox.orcid.org/",
     authPath: "/oauth/token",
@@ -146,6 +147,8 @@ jest.mock('../config/generalConfig.js', () => ({
     tokenIssuer: 'http://localhost:4646',
     tokenAudiences: 'http://localhost:3000',
     accessTokenName: 'access_token',
+
+    externalOauthSecret: 'test-external-oauth-secret',
   },
   envAsEnumValue: () => 'dev'
 }));

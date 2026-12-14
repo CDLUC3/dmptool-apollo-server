@@ -1,9 +1,14 @@
+import crypto, { type DecipherGCM } from "node:crypto";
 import { MySqlModel } from "./MySqlModel.js";
-import {MyContext} from "../context.js";
+import { MyContext } from "../context.js";
+import { OrcidConfig } from "../config/orcidConfig.js";
+import { generalConfig } from "../config/generalConfig.js";
 
 export enum ExternalOauthConnectionServiceEnum {
   ORCID = 'ORCID',
 }
+
+type KeyVersion = 'v1'; // Add additional versions by appending them like: `| 'v2'`;
 
 /**
  * Represents an external OAuth connection for a user, such as ORCID or other
@@ -20,18 +25,51 @@ export class ExternalOauthConnection extends MySqlModel {
 
   public static tableName = 'externalOauthConnections';
 
-  private decryptToken = (secret: string, payload: string): string => {
-    const [ivB64, tagB64, dataB64] = payload.split(':');
-    if (!ivB64 || !tagB64 || !dataB64) {
+  /**
+   * A mapping of key versions to their corresponding secrets used for encrypting and decrypting tokens.
+   * This allows for key rotation and backward compatibility with previously encrypted tokens.
+   * @private
+   */
+  private static secretsByVersion: Record<KeyVersion, string> = {
+    v1: generalConfig.externalOauthSecret,
+  }
+
+  /**
+   * The current key version used for encrypting and decrypting tokens. This is used to determine which
+   * secret to use from the SECRETS_BY_VERSION mapping.
+   * @private
+   */
+  private static CURRENT_KEY_VERSION: KeyVersion = 'v1';
+
+  /**
+   * Derives a 32-byte encryption key from the provided secret using the scrypt key derivation function.
+   *
+   * @returns A Buffer containing the derived encryption key.
+   */
+  private static deriveKey = (): Buffer => {
+    const secret: string = this.secretsByVersion[this.CURRENT_KEY_VERSION];
+    return crypto.scryptSync(secret, OrcidConfig.salt, 32);
+  };
+
+  /**
+   * Decrypts an encrypted token using the provided secret and payload.
+   *
+   * @param payload The encrypted token payload in the format "iv:authTag:data".
+   * @returns The decrypted token as a string.
+   * @throws Error if the payload format is invalid or decryption fails.
+   */
+  private static decryptToken = (payload: string): string => {
+    const [version, ivB64, tagB64, dataB64] = payload.split(':');
+    if (!version || !ivB64 || !tagB64 || !dataB64) {
       throw new Error('Invalid encrypted token format');
     }
 
-    const key = deriveKey(secret);
-    const iv = Buffer.from(ivB64, 'base64');
-    const authTag = Buffer.from(tagB64, 'base64');
-    const encrypted = Buffer.from(dataB64, 'base64');
+    const key: Buffer<ArrayBufferLike> = this.deriveKey();
+    const iv: Buffer<ArrayBuffer> = Buffer.from(ivB64, 'base64');
+    const authTag: Buffer<ArrayBuffer> = Buffer.from(tagB64, 'base64');
+    const encrypted: Buffer<ArrayBuffer> = Buffer.from(dataB64, 'base64');
 
-    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+    const decipher: DecipherGCM = crypto.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(authTag);
 
     const decrypted = Buffer.concat([
@@ -55,6 +93,25 @@ export class ExternalOauthConnection extends MySqlModel {
     this.refreshToken = options.refreshToken;
     this.expiresAt = options.expiresAt;
     this.revokedAt = options.revokedAt;
+  }
+
+  /**
+   * Processes a record retrieved from the database by decrypting the access and refresh tokens.
+   * This converts the encrypted tokens into a usable format for the application.
+   *
+   * @param record - The database record containing the encrypted tokens.
+   * @returns An instance of ExternalOauthConnection with decrypted tokens.
+   * @private
+   */
+  private static processRecord(record): ExternalOauthConnection {
+    const accessToken: string = record?.accessToken ? this.decryptToken(record.accessToken) : undefined;
+    const refreshToken: string = record?.refreshToken ? this.decryptToken(record.refreshToken) : undefined;
+
+    return new ExternalOauthConnection({
+      ...record,
+      accessToken,
+      refreshToken,
+    });
   }
 
   /**
@@ -138,7 +195,7 @@ export class ExternalOauthConnection extends MySqlModel {
       [userId.toString(), serviceName],
       'ExternalOauthConnection.findByUserIdAndServiceName'
     );
-    return Array.isArray(results) && results.length > 0 ? new ExternalOauthConnection(results[0]) : null;
+    return Array.isArray(results) && results.length > 0 ? this.processRecord(results[0]) : null;
   }
 
 }

@@ -17,6 +17,7 @@ process.env.CACHE_PORT = process.env.CACHE_PORT ?? '6379';
 process.env.TOKEN_ISSUER = process.env.TOKEN_ISSUER ?? 'http://localhost:4646';
 process.env.TOKEN_AUDIENCES = process.env.TOKEN_AUDIENCES ?? 'http://localhost:3000';
 process.env.ACCESS_TOKEN_NAME = process.env.ACCESS_TOKEN_NAME ?? 'access_token';
+process.env.ORCID_TOKEN_PATH = process.env.ORCID_TOKEN_PATH ?? '/oauth/token';
 
 jest.mock('../logger.js', () => {
   const original = jest.requireActual('../logger.js') as typeof import('../logger.js');

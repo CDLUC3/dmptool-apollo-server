@@ -3,6 +3,8 @@
 ## v1.1.0
 
 ### Added
+- Added `findAllParticipating` to the `Affiliation` model to return the list of participating affiliations (those that are managed)
+- Added `participatingAffiliations` query to the `affiliation` schema and resolver, which returns the list of participating affiliations (those that are managed)
 - Added `rorStatus` and `successorUri` to `affiliations` to track withdrawn/inactive ROR orgs and what replaced them. Seed ROR affiliations are set to `active` [#593]
 - Added `plans.oldPlanId` to store a migrated plan's id from the old DMP Tool
 - Added `TEMPLATE_CUSTOMIZER` and `PLAN_AFFILIATION` to the `GuidanceSourceType` enum (GraphQL schema change), for guidance from the organization that customized the template a plan was created from and from the organization the plan was created for (`plans.affiliationId`), when that isn't the user's organization [#639]

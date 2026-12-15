@@ -3,8 +3,8 @@
 -- connected to their account (e.g., ORCID, RSpace, etc.).
 CREATE TABLE externalOauthConnections (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  userId BIGINT UNSIGNED NOT NULL,
-  externalServiceName VARCHAR(255) NOT NULL UNIQUE,
+  userId INT UNSIGNED NOT NULL,
+  externalServiceName VARCHAR(255) NOT NULL,
   accessToken VARCHAR(255) NOT NULL,
   refreshToken VARCHAR(255),
   expiresAt DATETIME NULL,
@@ -14,5 +14,7 @@ CREATE TABLE externalOauthConnections (
   INDEX idx_userId (userId),
   INDEX idx_externalServiceName (externalServiceName),
   INDEX idx_expiresAt (expiresAt),
-  INDEX index_external_tokens_on_user_and_service (userId, externalServiceName)
+  INDEX index_external_tokens_on_user_and_service (userId, externalServiceName),
+  UNIQUE INDEX unique_user_service (userId, externalServiceName),
+  FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
 );

@@ -242,10 +242,11 @@ export class OrcidAPI extends RESTDataSource {
     endpoint: 'record' | 'employment' | 'employments' | 'work' | 'works',
     putCode?: string
   ): string {
-    if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid)) {
+    const bareOrcid = orcid.replace('https://orcid.org/', '');
+    if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(bareOrcid)) {
       throw new OrcidApiError('Invalid ORCID iD');
     }
-    return putCode ? `${orcid}/${endpoint}/${putCode}` : `${orcid}/${endpoint}`;
+    return putCode ? `${bareOrcid}/${endpoint}/${putCode}` : `${bareOrcid}/${endpoint}`;
   }
 
   /**

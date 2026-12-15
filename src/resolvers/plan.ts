@@ -89,7 +89,7 @@ import {
 import { getAllAvailableGuidanceForVersionedTemplate } from "../services/guidanceService.js";
 import {
   PlanIndexSearchResponseInterface,
-  searchIndex
+  searchIndex, updateIndexItem
 } from "../services/indexDMPService.js";
 import { UserRole as TokenRole } from "../models/User.js";
 import { supportedLanguageMap } from "../models/Language.js";
@@ -955,6 +955,48 @@ export const resolvers: Resolvers = {
         if (updated && !updated.hasErrors()) {
           // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
           await handleAsyncUpdates(reference, context, updated);
+        }
+        return updated;
+      }
+    ),
+
+    /**
+     * ADMINISTRATORS ONLY: Update a plan's featured status (for the public plans page)
+     *
+     * @param _ Ignored, this is the entrypoint for the Apollo resolver
+     * @param args the plan id and featured status
+     * @param context The Apollo context
+     * @returns The Plan (with errors if applicable)
+     * @throws NotFoundError when the Plan is not found
+     * @throws ForbiddenError when the caller does not have permission
+     * @throws UnauthorizedError when the JWT token is not present
+     * @throws InternalServerError when a fatal error has occurred
+     */
+    updatePlanFeatured: authenticatedResolver(
+      '`updatePlanFeatured` resolver',
+      UserRole.ADMIN,
+      async (
+        _: Record<PropertyKey, never>,
+        { planId, featured }: { planId: number; featured: boolean },
+        context: MyContext
+      ): Promise<Plan> => {
+        const reference = 'update plan featured resolver';
+
+        // Get the plan and check that the user is authorized to access it
+        const { plan } = await getPlanAndCheckAuthorization(reference, context, planId);
+
+        // Set the featured status and update the plan
+        plan.featured = featured;
+        const updated: Plan = await plan.update(context);
+
+        if (updated && !updated.hasErrors()) {
+          // Handle OpenSearch index update we don't need to update the maDMP
+          // JSON here since it's not really relevant, and we don't want the admin
+          // to create a new version just for this change
+          await updateIndexItem(reference, context, plan)
+            .catch((err: unknown): void => {
+              context.logger.fatal({ planId: plan.id, err }, 'Index item in OpenSearch failed!');
+            });
         }
         return updated;
       }

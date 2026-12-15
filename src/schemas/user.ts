@@ -23,6 +23,8 @@ export const typeDefs = gql`
     setUserOrcid(orcid: String!): User
     "Disconnect the current user from their affiliation's SSO"
     disconnectSSO: User
+    "Disconnect the current user from their ORCID"
+    disconnectOrcid: User
     "Anonymize the current user's account (essentially deletes their account without orphaning things)"
     removeUser: User
 

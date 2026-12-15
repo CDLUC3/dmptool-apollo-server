@@ -40,6 +40,8 @@ export const generalConfig = {
   tokenAudiences: process.env.TOKEN_AUDIENCES || 'http://localhost:3000',
   accessTokenName: process.env.ACCESS_TOKEN_NAME || 'access_token',
 
+  externalOauthSecret: process.env.EXTERNAL_OAUTH_SECRET || 'change-me-external-oauth-secret',
+
   // Number of hours before we consider a change a new version
   versionPlanAfter: Number.parseInt(process.env.VERSION_PLAN_AFTER) || 1,
 }

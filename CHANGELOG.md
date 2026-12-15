@@ -1,8 +1,11 @@
 # DMP Tool Apollo Server Change Log
 
-## v1.1.0
+## v0.1.0
 
 ### Added
+- Added resolver and schema to allow external OAuth connection info to be fetched and revoked
+- Added `ExternalOauthConnections` model
+- Added a new table to store OAuth access tokens for external systems
 - Added `findAllParticipating` to the `Affiliation` model to return the list of participating affiliations (those that are managed)
 - Added `participatingAffiliations` query to the `affiliation` schema and resolver, which returns the list of participating affiliations (those that are managed)
 - Added `rorStatus` and `successorUri` to `affiliations` to track withdrawn/inactive ROR orgs and what replaced them. Seed ROR affiliations are set to `active` [#593]
@@ -202,6 +205,7 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated the publish plan resolver to add the work to the primary owner's ORCID record
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now
 - Published versions are no longer deleted when the record they came from is deleted. The link back is set to `NULL` instead, except for published custom sections, which keep their `customSectionId` because plans use it. Templates copied from a deleted template are kept too. `questionId`, `customQuestionId` and `guidanceGroupId` are now nullable in the GraphQL schema

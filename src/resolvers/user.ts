@@ -19,6 +19,10 @@ import {
 import {
   authenticatedResolver,
 } from "../services/authService.js";
+import {
+  ExternalOauthConnection,
+  ExternalOauthConnectionServiceEnum
+} from "../models/ExternalOauthConnection.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -330,6 +334,63 @@ export const resolvers: Resolvers = {
         throw InternalServerError();
       }
     },
+
+    /**
+     * Disconnect the user from their ORCID account by clearing the ORCID field in the User record and
+     * clearing the external OAuth connection for ORCID.
+     *
+     * @param _ the parent resolver object (not used)
+     * @param __ the arguments passed to the resolver (not used)
+     * @param context the Apollo context containing the request and user information
+     * @returns A promise that resolves to the updated User object after disconnecting from ORCID.
+     */
+    disconnectOrcid: authenticatedResolver(
+      'disconnectOrcid resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        __: Record<PropertyKey, never>,
+        context: MyContext
+      ): Promise<User> => {
+        const reference = 'disconnectOrcid resolver';
+        try {
+          if (isAuthorized(context?.token)) {
+            return await context.dataSources.sqlDataSource.withTransaction(context, async (): Promise<User> => {
+              const user: User = await User.findById(reference, context, context.token.id);
+              // Only continue if the user is active and not locked
+              if (!user || !user.active || user.locked) {
+                throw ForbiddenError();
+              }
+
+              // Remove any existing external OAuth connection for ORCID
+              const connection: ExternalOauthConnection | null = await ExternalOauthConnection.findByUserIdAndServiceName(
+                context,
+                context.token.id,
+                ExternalOauthConnectionServiceEnum.ORCID
+              );
+              if (connection) {
+                const revoked: boolean = await connection.delete(context, reference);
+                if (!revoked) {
+                  throw Error(`Unable to revoke the ORCID connection for user ${context.token.id}`);
+                }
+              }
+
+              // Clear the ORCID field in the User record
+              user.orcid = null;
+              const updated = await new User(user).update(context);
+              if (!updated || updated.hasErrors()) {
+                throw Error(`Unable to clear the ORCID id for user ${context.token.id} after disconnecting from ORCID`);
+              }
+
+              return user.hasErrors() ? user : updated;
+            });
+          }
+        } catch (err) {
+          context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
+          throw InternalServerError();
+        }
+      }
+    ),
 
     disconnectSSO: async (_, __, context: MyContext): Promise<User> => {
       const reference = 'disconnectSSO resolver';

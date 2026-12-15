@@ -17,6 +17,7 @@ process.env.CACHE_PORT = process.env.CACHE_PORT ?? '6379';
 process.env.TOKEN_ISSUER = process.env.TOKEN_ISSUER ?? 'http://localhost:4646';
 process.env.TOKEN_AUDIENCES = process.env.TOKEN_AUDIENCES ?? 'http://localhost:3000';
 process.env.ACCESS_TOKEN_NAME = process.env.ACCESS_TOKEN_NAME ?? 'access_token';
+process.env.ORCID_TOKEN_PATH = process.env.ORCID_TOKEN_PATH ?? '/oauth/token';
 
 jest.mock('../logger.js', () => {
   const original = jest.requireActual('../logger.js') as typeof import('../logger.js');
@@ -118,11 +119,14 @@ jest.mock('../config/orcidConfig.js', () => ({
   OrcidConfig: {
     clientId: "DUMMY_CLIENT_ID",
     clientSecret: "DUMMY_CLIENT_SECRET",
+    salt: "test-orcid-salt",
     baseApiUrl: "http://pub.sandbox.orcid.org/",
     baseAuthUrl: "http://sandbox.orcid.org/",
-    authPath: "/oauth/token",
+    tokenPath: "/oauth/token",
     apiPath: "/v3.0/",
     readOnlyScope: "/read-public",
+    readLimitedScope: "/read-limited",
+    updateScope: "/activities/update",
   }
 }));
 
@@ -146,6 +150,8 @@ jest.mock('../config/generalConfig.js', () => ({
     tokenIssuer: 'http://localhost:4646',
     tokenAudiences: 'http://localhost:3000',
     accessTokenName: 'access_token',
+
+    externalOauthSecret: 'test-external-oauth-secret',
   },
   envAsEnumValue: () => 'dev'
 }));

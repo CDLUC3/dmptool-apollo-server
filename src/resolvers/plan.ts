@@ -18,7 +18,7 @@ import { VersionedTemplate } from "../models/VersionedTemplate.js";
 import { Answer } from "../models/Answer.js";
 import {
   ProjectCollaborator,
-  ProjectCollaboratorAccessLevel
+  ProjectCollaboratorAccessLevel,
 } from "../models/Collaborator.js";
 import { AlternateIdentifier } from "../models/AlternateIdentifier.js";
 import { normaliseDateTime, stripIdentifierBaseURL } from "../utils/helpers.js";
@@ -94,6 +94,11 @@ import {
 import { UserRole as TokenRole } from "../models/User.js";
 import { supportedLanguageMap } from "../models/Language.js";
 import { PublicPlanSearchHydrationResult } from "../types/projects.js";
+import { OrcidAPI } from "../datasources/OrcidAPI.js";
+import {
+  ExternalOauthConnection,
+  ExternalOauthConnectionServiceEnum
+} from "../models/ExternalOauthConnection.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -799,6 +804,35 @@ export const resolvers: Resolvers = {
             const published: Plan | null = await plan.publish(context, visibility as PlanVisibility, dataciteXML);
 
             if (published && !published.hasErrors()) {
+              // Publish the plan to the primary owner's ORCID record (if they have one)
+              const primary: ProjectCollaborator | null = await ProjectCollaborator.findOwnerByProjectId(reference, context, plan.projectId);
+              if (primary) {
+                const primaryOwner: User | null = await User.findById(reference, context, primary.userId);
+                if (primaryOwner?.orcid) {
+                  const connection: ExternalOauthConnection = await ExternalOauthConnection.findByUserIdAndServiceName(
+                    context,
+                    primaryOwner.id,
+                    ExternalOauthConnectionServiceEnum.ORCID
+                  );
+                  try {
+                    if (connection) {
+                      const orcid = new OrcidAPI({ cache: context.cache, context, externalOauthConnection: connection });
+                      await orcid.addWork(context, primaryOwner.orcid, plan.id, reference);
+                    } else {
+                      context.logger.debug(`Skipping ORCID addWork because user ${primaryOwner.id} does not have a valid ORCID connection`);
+                    }
+                  } catch (error) {
+                    context.logger.error(
+                      prepareObjectForLogs({ error, orcid: primaryOwner.orcid }),
+                      `${reference} failed to add work to ORCID`
+                    );
+
+                  }
+                } else {
+                  context.logger.debug(`Skipping ORCID addWork because user ${primaryOwner.id} does not have an ORCID`);
+                }
+              }
+
               // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
               await handleAsyncUpdates(reference, context, published);
             }

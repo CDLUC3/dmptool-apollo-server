@@ -81,3 +81,101 @@ export interface PaginatedQueryResults<T> {
 export type TemplateQueryOptions = TemplateFilterOptions & PaginationOptions;
 
 export type SectionQueryOptions = SectionFilterOptions & PaginationOptions;
+
+// ORCID token information returned from the ORCID API.
+export interface OrcidTokens {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+  scope: string;
+  orcid: string;
+}
+
+export interface OrcidPerson {
+  orcid: string,
+  givenName?: string,
+  surName?: string,
+  email?: string,
+  employment?: OrcidEmployment | null
+}
+
+export interface OrcidEmployment {
+  name: string,
+  url?: string,
+  rorId?: string
+}
+
+// An ORCID work object used to attach DMPs to a user's ORCID record.
+export interface OrcidSchemaWork {
+  title: {
+    title: { value: string };
+    [key: string]: unknown
+  };
+  "short-description"?: string;
+  url: { value: string };
+  type: string;
+  contributors: OrcidSchemaContributor[];
+  "language-code": string;
+  "country"?: { value: string };
+  "publication-date": {
+    "year": string;
+    "month": string;
+    "day": string;
+  };
+  "external-ids": {
+    "external-id": {
+      "external-id-type": string;
+      "external-id-value": string;
+      "external-id-relationship": string;
+      [key: string]: unknown;
+    }[];
+  };
+  [key: string]: unknown;
+}
+
+export interface OrcidSchemaContributor {
+  contributor: {
+    "contributor-orcid": {
+      uri: string;
+    }
+    "credit-name": { value: string };
+    "contributor-email": { value: string } | null;
+    "contributor-attributes": {
+      "contributor-sequence": string;
+      "contributor-role": string;
+    };
+  }
+}
+
+export interface OrcidSchemaPerson {
+  'created-date': { value: number },
+  'last-modified-date': { value: number },
+  'given-names'?: { value?: string },
+  'family-name'?: { value?: string },
+  'credit-name'?: { value?: string },
+  source?: { value?: string },
+  visibility: string,
+  path: string
+}
+
+export interface OrcidSchemaEmail {
+  email: string,
+  verified: boolean,
+  primary: boolean
+}
+
+export interface OrcidSchemaEmployment {
+  'created-date': { value: number },
+  'last-modified-date': { value: number },
+  'department-name'?: string,
+  'role-title'?: string,
+  'start-date'?: { value: number },
+  'end-date'?: { value: number },
+  organization?: { name: string },
+  url?: { value: string },
+  'external-ids'?: { value: number }[],
+  'display-index': string,
+  visibility: string,
+  path: string
+}

@@ -993,9 +993,9 @@ export const resolvers: Resolvers = {
           // Handle OpenSearch index update we don't need to update the maDMP
           // JSON here since it's not really relevant, and we don't want the admin
           // to create a new version just for this change
-          await updateIndexItem(reference, context, plan)
+          await updateIndexItem(reference, context, updated)
             .catch((err: unknown): void => {
-              context.logger.fatal({ planId: plan.id, err }, 'Index item in OpenSearch failed!');
+              context.logger.fatal({ planId: updated.id, err }, 'Index item in OpenSearch failed!');
             });
         }
         return updated;

@@ -205,6 +205,7 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- `isPlanReadOnlyForCurrentUser` was replaced with a shared `canCurrentUserEditPlan` in `planService.ts`. `addAnswer` and `updateAnswer` were updated to use `canCurrentUserEditPlan` to prevent admins from editing the plan even when they only have `readOnly` access on the plan page [468]
 - Updated the publish plan resolver to add the work to the primary owner's ORCID record
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now

@@ -3,6 +3,8 @@
 ## v0.1.0
 
 ### Added
+- Added unit tests for plan resolvers
+- Added schema and resolver to update a plan's `featured` flag
 - Added resolver and schema to allow external OAuth connection info to be fetched and revoked
 - Added `ExternalOauthConnections` model
 - Added a new table to store OAuth access tokens for external systems

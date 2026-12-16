@@ -34,6 +34,8 @@ export const typeDefs = gql`
     updatePlanStatus(planId: Int!, status: PlanStatus!): Plan
     "Change the plan's title"
     updatePlanTitle(planId: Int!, title: String!): Plan
+    "Mark plan as featured/unfeatured"
+    updatePlanFeatured(planId: Int!, featured: Boolean!): Plan
     "Archive a plan"
     archivePlan(planId: Int!): Plan
 

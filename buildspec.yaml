@@ -38,7 +38,7 @@ phases:
 
       # Ensure we're running in CI mode nd that it always installs the devDependencies for our tests
       - CI=true
-    
+
       # CI deletes the node_modules folder and installs the dependencies as defined in package-lock.json
       - echo "Installing dependencies..."
       - npm ci --include=dev
@@ -53,7 +53,7 @@ phases:
 
       # Run the tests
       - echo "Running tests"
-      - npm run test-no-db
+      - npm run test
 
       # The code is good, so build the Docker image
       - echo "Building the Docker image..."

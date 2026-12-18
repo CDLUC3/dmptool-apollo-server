@@ -14,7 +14,7 @@ npm run build || {
 }
 
 echo "Running Tests ..."
-npm run test-no-db || {
+npm run test || {
   echo "❌ Tests failed. Please fix failing tests before committing."
   exit 1
 }

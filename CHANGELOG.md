@@ -207,6 +207,8 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated `husky` precommit and buildspec to run `npm run test`
+- Updated test scripts so that `npm run test` runs the tests without DB access and `npm run test-with-db` runs the full suite
 - Updated the publish plan resolver to add the work to the primary owner's ORCID record
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now

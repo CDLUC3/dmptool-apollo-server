@@ -37,8 +37,8 @@ const { logger } = await import("../../logger.js");
 import {
   createDefaultAnswersForPlan,
   defaultAnswerForQuestion,
-  getPlanSectionsAndQuestions,
-  isPlanReadOnlyForCurrentUser
+  canCurrentUserEditPlanAnswers,
+  getPlanSectionsAndQuestions
 } from "../planService.js";
 import { buildMockContextWithToken } from "../../__mocks__/context.js";
 import {
@@ -494,8 +494,7 @@ describe('removeIndexItem', () => {
   });
 });
 
-describe('isPlanReadOnlyForCurrentUser', () => {
-  let project: InstanceType<typeof Project>;
+describe('canCurrentUserEditPlanAnswers', () => {
   let mockFindByUserIdAndProjectId: ReturnType<typeof jest.spyOn>;
   let plan: InstanceType<typeof Plan>;
 
@@ -504,18 +503,13 @@ describe('isPlanReadOnlyForCurrentUser', () => {
 
     context = await buildMockContextWithToken(logger);
 
-    project = new Project({
-      id: casual.integer(1, 999),
-      title: casual.sentence,
-    });
-
     plan = new Plan({
       id: casual.integer(1, 999),
-      projectId: project.id,
+      projectId: casual.integer(1, 999),
       dmpId: `${TEST_DMP_ID_BASE}${casual.integer(1000, 9999)}/${casual.word}`,
       title: casual.title,
       visibility: PlanVisibility.PRIVATE,
-    })
+    });
 
     mockFindByUserIdAndProjectId = jest.spyOn(ProjectCollaborator, 'findByUserIdAndProjectId');
   });
@@ -524,57 +518,57 @@ describe('isPlanReadOnlyForCurrentUser', () => {
     mockFindByUserIdAndProjectId.mockRestore();
   });
 
-  it('returns false (not read-only) if caller has OWN access level', async () => {
-    mockFindByUserIdAndProjectId.mockResolvedValueOnce({
-      accessLevel: ProjectCollaboratorAccessLevel.OWN,
-    });
+  it.each([
+    ProjectCollaboratorAccessLevel.EDIT,
+    ProjectCollaboratorAccessLevel.OWN,
+    ProjectCollaboratorAccessLevel.PRIMARY,
+  ])('returns true if caller has %s access level', async (accessLevel) => {
+    mockFindByUserIdAndProjectId.mockResolvedValueOnce({ accessLevel });
 
-    const result = await isPlanReadOnlyForCurrentUser('test', context, plan);
-
-    expect(result).toBe(false);
-    expect(mockFindByUserIdAndProjectId).toHaveBeenCalledTimes(1);
-  });
-
-  it('returns false (not read-only) if caller has PRIMARY access level', async () => {
-    mockFindByUserIdAndProjectId.mockResolvedValueOnce({
-      accessLevel: ProjectCollaboratorAccessLevel.PRIMARY,
-    });
-
-    const result = await isPlanReadOnlyForCurrentUser('test', context, plan);
-
-    expect(result).toBe(false);
-    expect(mockFindByUserIdAndProjectId).toHaveBeenCalledTimes(1);
-  });
-
-  it('returns false (not read-only) if caller has EDIT access level', async () => {
-    mockFindByUserIdAndProjectId.mockResolvedValueOnce({
-      accessLevel: ProjectCollaboratorAccessLevel.EDIT,
-    });
-
-    const result = await isPlanReadOnlyForCurrentUser('test', context, plan);
-
-    expect(result).toBe(false);
-    expect(mockFindByUserIdAndProjectId).toHaveBeenCalledTimes(1);
-  });
-
-  it('returns true (read-only) if caller has COMMENT access level', async () => {
-    mockFindByUserIdAndProjectId.mockResolvedValueOnce({
-      accessLevel: ProjectCollaboratorAccessLevel.COMMENT,
-    });
-
-    const result = await isPlanReadOnlyForCurrentUser('test', context, plan);
+    const result = await canCurrentUserEditPlanAnswers('test', context, plan);
 
     expect(result).toBe(true);
-    expect(mockFindByUserIdAndProjectId).toHaveBeenCalledTimes(1);
+    expect(mockFindByUserIdAndProjectId).toHaveBeenCalledWith('test', context, context.token.id, plan.projectId);
   });
 
-  it('returns true (read-only) if caller has no collaborator record', async () => {
+  it('returns false if caller has COMMENT access level', async () => {
+    mockFindByUserIdAndProjectId.mockResolvedValueOnce({ accessLevel: ProjectCollaboratorAccessLevel.COMMENT });
+
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
+  });
+
+  it('returns false if caller has a collaborator record with no access level', async () => {
+    mockFindByUserIdAndProjectId.mockResolvedValueOnce({ accessLevel: null });
+
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
+  });
+
+  it('returns false if caller is not a collaborator, even if they are an admin', async () => {
+    context.token.role = 'ADMIN';
     mockFindByUserIdAndProjectId.mockResolvedValueOnce(null);
 
-    const result = await isPlanReadOnlyForCurrentUser('test', context, plan);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
+  });
 
-    expect(result).toBe(true);
-    expect(mockFindByUserIdAndProjectId).toHaveBeenCalledTimes(1);
+  it('returns false if caller is not a collaborator, even if they are a super admin', async () => {
+    context.token.role = 'SUPERADMIN';
+    mockFindByUserIdAndProjectId.mockResolvedValueOnce(null);
+
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
+  });
+
+  it('returns false without querying when there is no token', async () => {
+    context.token = null;
+
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
+    expect(mockFindByUserIdAndProjectId).not.toHaveBeenCalled();
+  });
+
+  it('returns false without querying when the plan has no projectId', async () => {
+    plan.projectId = null;
+
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
+    expect(mockFindByUserIdAndProjectId).not.toHaveBeenCalled();
   });
 });
 

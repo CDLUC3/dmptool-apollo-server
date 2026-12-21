@@ -5,7 +5,7 @@ jest.unstable_mockModule('../../services/planService.js', () => ({
   buildDataCiteXMLForPlan: jest.fn(), createDefaultAnswersForPlan: jest.fn(), ensureDefaultPlanContact: jest.fn(),
   handleAsyncDeletes: jest.fn(), handleAsyncUpdates: jest.fn(), getPlanVersions: jest.fn(), getPlanVersionSnapshot: jest.fn(),
   getPlanAndCheckAuthorization: jest.fn(), getPlanOwnerAffiliation: jest.fn(), getPlanSectionsAndQuestions: jest.fn(),
-  isPlanReadOnlyForCurrentUser: jest.fn(),
+  canCurrentUserEditPlanAnswers: jest.fn(),
 }));
 jest.unstable_mockModule('../../services/projectService.js', () => ({ getProjectAndCheckAuthorization: jest.fn(), hasPermissionOnProject: jest.fn() }));
 jest.unstable_mockModule('../../services/entirePlanService.js', () => ({ addEntirePlan: jest.fn(), removeEntirePlan: jest.fn(), replaceEntirePlan: jest.fn() }));
@@ -94,7 +94,7 @@ describe('remaining plan queries', () => {
     await field('Query','plansByProjectId')({}, { projectId: 3 }, c);
     const p = { id: 1 };
     (planSvc.getPlanAndCheckAuthorization as jest.Mock).mockResolvedValue({ plan: p } as never);
-    (planSvc.isPlanReadOnlyForCurrentUser as jest.Mock).mockResolvedValue(true as never);
+    (planSvc.canCurrentUserEditPlanAnswers as jest.Mock).mockResolvedValue(false as never);
     await expect(field('Query','plan')({}, { planId: 1 }, c)).resolves.toMatchObject({ readOnly: true });
     jest.spyOn(Plan,'findByDMPId').mockResolvedValue(p as any);
     await field('Query','planByDMPId')({}, { dmpId:'doi' }, c);

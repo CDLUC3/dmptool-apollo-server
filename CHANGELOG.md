@@ -451,6 +451,7 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed `addAnswer` and `updateAnswer` letting an admin from the plan creator's org save answers when they are not a collaborator on the project and the `plan` query returns `readOnly: true` for them. Both resolvers, and the `plan` query's `readOnly` flag, now use the shared `canCurrentUserEditPlanAnswers` check in `planService.ts` (which replaced `isPlanReadOnlyForCurrentUser`), so only collaborators with `EDIT`, `OWN` or `PRIMARY` access can change a plan's answers [#468]
 - Fixed `process.sh` ordering migrations differently depending on locale
 - Fixed seed question JSON using `0` instead of `false`
 - Fixed seed customizations pointing at editable sections/questions instead of published ones

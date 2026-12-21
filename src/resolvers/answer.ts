@@ -8,10 +8,10 @@ import {
   InternalServerError,
   NotFoundError
 } from "../utils/graphQLErrors.js";
-import { isAuthorized } from "../services/authService.js";
+import { authenticatedResolver, isAuthorized } from "../services/authService.js";
 import { sendProjectCollaboratorsCommentsAddedEmail } from '../services/emailService.js';
 import { canDeleteComment } from "../services/commentPermissions.js";
-import { Resolvers } from "../types.js";
+import { MutationAddAnswerArgs, MutationUpdateAnswerArgs, Resolvers } from "../types.js";
 import { VersionedCustomQuestion } from "../models/VersionedCustomQuestion.js";
 import { VersionedCustomSection } from "../models/VersionedCustomSection.js";
 import { Answer } from "../models/Answer.js";
@@ -19,12 +19,12 @@ import { VersionedQuestion } from "../models/VersionedQuestion.js";
 import { VersionedSection } from "../models/VersionedSection.js";
 import { AnswerComment } from "../models/AnswerComment.js";
 import { ProjectCollaborator, ProjectCollaboratorAccessLevel } from "../models/Collaborator.js";
-import { User } from "../models/User.js";
+import { User, UserRole } from "../models/User.js";
 import { PlanFeedbackComment } from "../models/PlanFeedbackComment.js";
 import { normaliseDateTime } from "../utils/helpers.js";
 import { hasPermissionOnProject } from "../services/projectService.js";
 import { Project } from "../models/Project.js";
-import { handleAsyncUpdates } from "../services/planService.js";
+import { canCurrentUserEditPlanAnswers, handleAsyncUpdates } from "../services/planService.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -108,73 +108,77 @@ export const resolvers: Resolvers = {
 
   Mutation: {
     // Create a new answer
-    addAnswer: async (_, { planId, versionedSectionId, versionedQuestionId, versionedCustomSectionId, versionedCustomQuestionId, json }, context: MyContext): Promise<Answer> => {
-      const reference = 'addAnswer resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (!plan) {
-            throw NotFoundError(`Plan with ID ${planId} not found`);
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-            const answer = new Answer({ planId, versionedSectionId, versionedQuestionId, versionedCustomSectionId, versionedCustomQuestionId, json });
-            const newAnswer = await answer.create(context);
-            if (newAnswer && !newAnswer.hasErrors()) {
-              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-              await handleAsyncUpdates(reference, context, plan, project);
-            }
-            return newAnswer;
-          }
+    addAnswer: authenticatedResolver(
+      'addAnswer resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { planId, versionedSectionId, versionedQuestionId, versionedCustomSectionId, versionedCustomQuestionId, json }: MutationAddAnswerArgs,
+        context: MyContext
+      ): Promise<Answer> => {
+        const reference = 'addAnswer resolver';
+        const plan = await Plan.findById(reference, context, planId);
+        if (!plan) {
+          throw NotFoundError(`Plan with ID ${planId} not found`);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
-      }
-    },
-
-    // Delete an answer
-    updateAnswer: async (_, { answerId, json }, context: MyContext): Promise<Answer> => {
-      const reference = 'updateAnswer resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const answer = await Answer.findById(reference, context, answerId);
-          if (!answer) {
-            throw NotFoundError(`Answer with ID ${answerId} not found`);
-          }
-          const plan = await Plan.findById(reference, context, answer.planId);
-          if (!plan) {
-            throw NotFoundError(`Plan ${answer.planId} not found`);
-          }
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-            answer.json = json;
-            const updatedAnswer = await answer.update(context);
-
-            if (updatedAnswer && !updatedAnswer.hasErrors()) {
-              // Update the plan's modified timestamp to reflect that something changed
-              plan.modified = new Date().toISOString();
-              await plan.update(context);
-
-              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-              await handleAsyncUpdates(reference, context, plan, project);
-            }
-
-            return updatedAnswer;
-          }
+        // Only EDIT, OWN or PRIMARY collaborators can modify a plan's answers
+        if (!(await canCurrentUserEditPlanAnswers(reference, context, plan))) {
+          throw ForbiddenError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        const project = await Project.findById(reference, context, plan.projectId);
+        const answer = new Answer({ planId, versionedSectionId, versionedQuestionId, versionedCustomSectionId, versionedCustomQuestionId, json });
+        const newAnswer = await answer.create(context);
+        if (newAnswer && !newAnswer.hasErrors()) {
+          // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+          await handleAsyncUpdates(reference, context, plan, project);
+        }
+        return newAnswer;
       }
-    },
+    ),
+
+    // Update an answer
+    updateAnswer: authenticatedResolver(
+      'updateAnswer resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { answerId, json }: MutationUpdateAnswerArgs,
+        context: MyContext
+      ): Promise<Answer> => {
+        const reference = 'updateAnswer resolver';
+        const answer = await Answer.findById(reference, context, answerId);
+        if (!answer) {
+          throw NotFoundError(`Answer with ID ${answerId} not found`);
+        }
+        const plan = await Plan.findById(reference, context, answer.planId);
+        if (!plan) {
+          throw NotFoundError(`Plan ${answer.planId} not found`);
+        }
+
+        // Only EDIT, OWN or PRIMARY collaborators can modify a plan's answers
+        if (!(await canCurrentUserEditPlanAnswers(reference, context, plan))) {
+          throw ForbiddenError();
+        }
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        answer.json = json;
+        const updatedAnswer = await answer.update(context);
+
+        if (updatedAnswer && !updatedAnswer.hasErrors()) {
+          // Update the plan's modified timestamp to reflect that something changed
+          plan.modified = new Date().toISOString();
+          await plan.update(context);
+
+          // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+          await handleAsyncUpdates(reference, context, plan, project);
+        }
+
+        return updatedAnswer;
+      }
+    ),
+
     // Add answer comment
     addAnswerComment: async (_, { answerId, commentText }, context: MyContext): Promise<AnswerComment> => {
       const reference = 'addAnswerComment resolver';

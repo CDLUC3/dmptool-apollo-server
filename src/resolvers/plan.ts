@@ -69,7 +69,7 @@ import {
   getPlanAndCheckAuthorization,
   getPlanOwnerAffiliation,
   getPlanSectionsAndQuestions,
-  isPlanReadOnlyForCurrentUser
+  canCurrentUserEditPlanAnswers
 } from "../services/planService.js";
 import { findHiddenVersionedQuestionIdsForPlan } from "../services/conditionalLogicService.js";
 import {
@@ -512,7 +512,7 @@ export const resolvers: Resolvers = {
         // Fetch the plan and project and make sure the user is authorized to access it
         const { plan } = await getPlanAndCheckAuthorization(reference, context, planId);
 
-        const readOnly: boolean = await isPlanReadOnlyForCurrentUser(reference, context, plan);
+        const readOnly = !(await canCurrentUserEditPlanAnswers(reference, context, plan));
         return Object.assign(plan, { readOnly }) as Plan & { readOnly: boolean };
       }
     ),

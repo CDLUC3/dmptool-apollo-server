@@ -145,23 +145,36 @@ export interface FlattenedMaDMPFunding {
   funderOpportunityNumber: string | null;
 }
 
+// The collaborator access levels that are allowed to modify a plan's content
+const PLAN_EDIT_ACCESS_LEVELS = new Set([
+  ProjectCollaboratorAccessLevel.EDIT,
+  ProjectCollaboratorAccessLevel.OWN,
+  ProjectCollaboratorAccessLevel.PRIMARY,
+]);
+
 /**
- * Determines if the current user has read-only access to the specified plan.
+ * Determines if the current user can modify the answers of the specified plan.
+ *
+ * Only collaborators on the plan's project with EDIT, OWN or PRIMARY access can modify its answers.
+ * This does NOT cover other plan-level actions (e.g. changing the title or status, publishing).
+ * Admins and Super Admins are NOT granted edit access automatically, they must be
+ * added as a collaborator with one of those access levels.
  *
  * @param reference the string reference for logging
  * @param context the Apollo server context
  * @param plan the Plan to check access for
- * @returns true if the current user has read-only access, false otherwise
+ * @returns true if the current user can modify the plan's answers, false otherwise
  */
-export async function isPlanReadOnlyForCurrentUser(reference: string, context: MyContext, plan: Plan): Promise<boolean> {
+export async function canCurrentUserEditPlanAnswers(reference: string, context: MyContext, plan: Plan): Promise<boolean> {
+  if (isNullOrUndefined(context?.token?.id) || isNullOrUndefined(plan?.projectId)) return false;
+
   const callerCollaborator = await ProjectCollaborator.findByUserIdAndProjectId(
     reference,
     context,
-    context.token?.id,
+    context.token.id,
     plan.projectId,
   );
-  // The plan is read only if the user only has COMMENT level access
-  return !callerCollaborator || callerCollaborator.accessLevel === ProjectCollaboratorAccessLevel.COMMENT;
+  return PLAN_EDIT_ACCESS_LEVELS.has(callerCollaborator?.accessLevel);
 }
 
 /**

@@ -10,7 +10,7 @@ mockAppConfigs();
 mockAppLogger();
 
 // Mock the plan fetch/authorization step so these tests focus on the `readOnly`
-// flag. The rest of planService (including canCurrentUserEditPlan) is real.
+// flag. The rest of planService (including canCurrentUserEditPlanAnswers) is real.
 const mockGetPlanAndCheckAuthorization = jest.fn<(...args: any[]) => Promise<any>>();
 const actualPlanService = await import('../../services/planService.js');
 jest.unstable_mockModule('../../services/planService.js', () => ({

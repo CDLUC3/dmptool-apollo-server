@@ -453,8 +453,8 @@ To ensure the Typescript compiles `npm run compile`
 
 To build the auto-generated `src/types.ts` file from the GraphQL schemas: `npm run generate` 
 
-To run the full set of tests (docker env must be running): `npm run test`
-To run the tests (without a running DB): `npm run test-no-db`
+To run the full set of tests (docker env must be running): `npm run test-with-db`
+To run the tests (without a running DB): `npm run test`
 To run the Trivy security scans: `npm run trivy-all`
 
 
@@ -660,9 +660,9 @@ The RelatedWorks data source includes tests that must connect to the local MySQL
 
 To run the unit tests, including the ones that interact with the DB, you must have the docker container running and then run `npm run test`
 
-To run the unit tests without the ones that interact with the DB you can run `np run test-no-db`.
+To run the unit tests without the ones that interact with the DB you can run `np run test`.
 
-The codebase used Husky to execute pre-commit hooks that will run the Linter, unit Tests, Trivy security scans and will also compile the code. Note that it runs `npm run test-no-db`, so the docker environment does not need to be running when you commit changes to git.
+The codebase used Husky to execute pre-commit hooks that will run the Linter, unit Tests, Trivy security scans and will also compile the code. Note that it runs `npm run test`, so the docker environment does not need to be running when you commit changes to git.
 
 ### Connect to ECS instance
 

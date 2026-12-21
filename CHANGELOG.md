@@ -3,6 +3,8 @@
 ## v0.1.0
 
 ### Added
+- Added unit tests for plan resolvers
+- Added schema and resolver to update a plan's `featured` flag
 - Added resolver and schema to allow external OAuth connection info to be fetched and revoked
 - Added `ExternalOauthConnections` model
 - Added a new table to store OAuth access tokens for external systems
@@ -205,7 +207,8 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
-- `isPlanReadOnlyForCurrentUser` was replaced with a shared `canCurrentUserEditPlan` in `planService.ts`. `addAnswer` and `updateAnswer` were updated to use `canCurrentUserEditPlan` to prevent admins from editing the plan even when they only have `readOnly` access on the plan page [468]
+- Updated `husky` precommit and buildspec to run `npm run test`
+- Updated test scripts so that `npm run test` runs the tests without DB access and `npm run test-with-db` runs the full suite
 - Updated the publish plan resolver to add the work to the primary owner's ORCID record
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now
@@ -448,6 +451,7 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed `addAnswer` and `updateAnswer` letting an admin from the plan creator's org save answers when they are not a collaborator on the project and the `plan` query returns `readOnly: true` for them. Both resolvers, and the `plan` query's `readOnly` flag, now use the shared `canCurrentUserEditPlanAnswers` check in `planService.ts` (which replaced `isPlanReadOnlyForCurrentUser`), so only collaborators with `EDIT`, `OWN` or `PRIMARY` access can change a plan's answers [#468]
 - Fixed `process.sh` ordering migrations differently depending on locale
 - Fixed seed question JSON using `0` instead of `false`
 - Fixed seed customizations pointing at editable sections/questions instead of published ones

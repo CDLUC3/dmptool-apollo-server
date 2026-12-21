@@ -10,7 +10,7 @@ mockAppConfigs();
 mockAppLogger();
 
 // Mock handleAsyncUpdates so that we never touch OpenSearch or DynamoDB. The rest
-// of planService (including canCurrentUserEditPlan) is the real implementation.
+// of planService (including canCurrentUserEditPlanAnswers) is the real implementation.
 const mockHandleAsyncUpdates = jest.fn<(...args: any[]) => Promise<any>>();
 const actualPlanService = await import('../../services/planService.js');
 jest.unstable_mockModule('../../services/planService.js', () => ({

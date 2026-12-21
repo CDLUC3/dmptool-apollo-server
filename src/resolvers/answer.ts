@@ -24,7 +24,7 @@ import { PlanFeedbackComment } from "../models/PlanFeedbackComment.js";
 import { normaliseDateTime } from "../utils/helpers.js";
 import { hasPermissionOnProject } from "../services/projectService.js";
 import { Project } from "../models/Project.js";
-import { canCurrentUserEditPlan, handleAsyncUpdates } from "../services/planService.js";
+import { canCurrentUserEditPlanAnswers, handleAsyncUpdates } from "../services/planService.js";
 
 export const resolvers: Resolvers = {
   Query: {
@@ -123,7 +123,7 @@ export const resolvers: Resolvers = {
         }
 
         // Only EDIT, OWN or PRIMARY collaborators can modify a plan's answers
-        if (!(await canCurrentUserEditPlan(reference, context, plan))) {
+        if (!(await canCurrentUserEditPlanAnswers(reference, context, plan))) {
           throw ForbiddenError();
         }
 
@@ -158,7 +158,7 @@ export const resolvers: Resolvers = {
         }
 
         // Only EDIT, OWN or PRIMARY collaborators can modify a plan's answers
-        if (!(await canCurrentUserEditPlan(reference, context, plan))) {
+        if (!(await canCurrentUserEditPlanAnswers(reference, context, plan))) {
           throw ForbiddenError();
         }
 

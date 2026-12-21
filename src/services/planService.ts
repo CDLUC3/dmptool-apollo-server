@@ -153,18 +153,19 @@ const PLAN_EDIT_ACCESS_LEVELS = new Set([
 ]);
 
 /**
- * Determines if the current user can modify the content (e.g. answers) of the specified plan.
+ * Determines if the current user can modify the answers of the specified plan.
  *
- * Only collaborators on the plan's project with EDIT, OWN or PRIMARY access can modify it.
+ * Only collaborators on the plan's project with EDIT, OWN or PRIMARY access can modify its answers.
+ * This does NOT cover other plan-level actions (e.g. changing the title or status, publishing).
  * Admins and Super Admins are NOT granted edit access automatically, they must be
  * added as a collaborator with one of those access levels.
  *
  * @param reference the string reference for logging
  * @param context the Apollo server context
  * @param plan the Plan to check access for
- * @returns true if the current user can modify the plan, false otherwise
+ * @returns true if the current user can modify the plan's answers, false otherwise
  */
-export async function canCurrentUserEditPlan(reference: string, context: MyContext, plan: Plan): Promise<boolean> {
+export async function canCurrentUserEditPlanAnswers(reference: string, context: MyContext, plan: Plan): Promise<boolean> {
   if (isNullOrUndefined(context?.token?.id) || isNullOrUndefined(plan?.projectId)) return false;
 
   const callerCollaborator = await ProjectCollaborator.findByUserIdAndProjectId(

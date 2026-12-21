@@ -37,7 +37,7 @@ const { logger } = await import("../../logger.js");
 import {
   createDefaultAnswersForPlan,
   defaultAnswerForQuestion,
-  canCurrentUserEditPlan,
+  canCurrentUserEditPlanAnswers,
   getPlanSectionsAndQuestions
 } from "../planService.js";
 import { buildMockContextWithToken } from "../../__mocks__/context.js";
@@ -494,7 +494,7 @@ describe('removeIndexItem', () => {
   });
 });
 
-describe('canCurrentUserEditPlan', () => {
+describe('canCurrentUserEditPlanAnswers', () => {
   let mockFindByUserIdAndProjectId: ReturnType<typeof jest.spyOn>;
   let plan: InstanceType<typeof Plan>;
 
@@ -525,7 +525,7 @@ describe('canCurrentUserEditPlan', () => {
   ])('returns true if caller has %s access level', async (accessLevel) => {
     mockFindByUserIdAndProjectId.mockResolvedValueOnce({ accessLevel });
 
-    const result = await canCurrentUserEditPlan('test', context, plan);
+    const result = await canCurrentUserEditPlanAnswers('test', context, plan);
 
     expect(result).toBe(true);
     expect(mockFindByUserIdAndProjectId).toHaveBeenCalledWith('test', context, context.token.id, plan.projectId);
@@ -534,40 +534,40 @@ describe('canCurrentUserEditPlan', () => {
   it('returns false if caller has COMMENT access level', async () => {
     mockFindByUserIdAndProjectId.mockResolvedValueOnce({ accessLevel: ProjectCollaboratorAccessLevel.COMMENT });
 
-    expect(await canCurrentUserEditPlan('test', context, plan)).toBe(false);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
   });
 
   it('returns false if caller has a collaborator record with no access level', async () => {
     mockFindByUserIdAndProjectId.mockResolvedValueOnce({ accessLevel: null });
 
-    expect(await canCurrentUserEditPlan('test', context, plan)).toBe(false);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
   });
 
   it('returns false if caller is not a collaborator, even if they are an admin', async () => {
     context.token.role = 'ADMIN';
     mockFindByUserIdAndProjectId.mockResolvedValueOnce(null);
 
-    expect(await canCurrentUserEditPlan('test', context, plan)).toBe(false);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
   });
 
   it('returns false if caller is not a collaborator, even if they are a super admin', async () => {
     context.token.role = 'SUPERADMIN';
     mockFindByUserIdAndProjectId.mockResolvedValueOnce(null);
 
-    expect(await canCurrentUserEditPlan('test', context, plan)).toBe(false);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
   });
 
   it('returns false without querying when there is no token', async () => {
     context.token = null;
 
-    expect(await canCurrentUserEditPlan('test', context, plan)).toBe(false);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
     expect(mockFindByUserIdAndProjectId).not.toHaveBeenCalled();
   });
 
   it('returns false without querying when the plan has no projectId', async () => {
     plan.projectId = null;
 
-    expect(await canCurrentUserEditPlan('test', context, plan)).toBe(false);
+    expect(await canCurrentUserEditPlanAnswers('test', context, plan)).toBe(false);
     expect(mockFindByUserIdAndProjectId).not.toHaveBeenCalled();
   });
 });

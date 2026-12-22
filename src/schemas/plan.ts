@@ -213,7 +213,7 @@ export const typeDefs = gql`
     "The name of the affiliation that owns the template the plan is based on"
     templateOwnerAffiliationName: String
     "The user who created the plan"
-    planCreator: User
+    planCreator: UserSummary
   }
 
   type PaginatedPlanResults implements PaginatedQueryResults {
@@ -305,7 +305,7 @@ export const typeDefs = gql`
     "The user who created the Object"
     createdById: Int
     "The user who created the plan"
-    planCreator: User
+    planCreator: UserSummary
     "The affiliation that owns the plan"
     owner: Affiliation
     "The timestamp when the Object was created"
@@ -565,7 +565,7 @@ export const typeDefs = gql`
     "The user who created the Object"
     createdById: Int
     "The user who created the plan"
-    planCreator: User
+    planCreator: UserSummary
     "The timestamp when the Object was created"
     created: String
     "The user who last modified the Object"

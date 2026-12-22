@@ -439,8 +439,13 @@ export class OrcidAPI extends RESTDataSource {
     const requestedIds: Set<string> = this.externalIdKeys(work);
     if (requestedIds.size === 0) return undefined;
 
+console.log(`Checking for existing works with external IDs: ${[...requestedIds].join(', ')}`);
+
     // Fetch the user's works and check for any existing work with overlapping external IDs
     const payload: unknown = await this.get(this.recordUrl(orcid, 'works'));
+
+console.log(`Found ${JSON.stringify(payload)}`);
+
     if (!payload || typeof payload !== 'object') return undefined;
 
     const groups: unknown[] = Array.isArray((payload as Record<string, unknown>).group)

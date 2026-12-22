@@ -805,7 +805,7 @@ export const resolvers: Resolvers = {
 
             if (published && !published.hasErrors()) {
               // Publish the plan to the primary owner's ORCID record (if they have one)
-              const primary: ProjectCollaborator | null = await ProjectCollaborator.findOwnerByProjectId(reference, context, plan.projectId);
+              const primary: ProjectCollaborator | null = await ProjectCollaborator.findPrimaryUserByProjectId(reference, context, plan.projectId);
               if (primary) {
                 const primaryOwner: User | null = await User.findById(reference, context, primary.userId);
                 if (primaryOwner?.orcid) {
@@ -829,7 +829,7 @@ export const resolvers: Resolvers = {
 
                   }
                 } else {
-                  context.logger.debug(`Skipping ORCID addWork because user ${primaryOwner.id} does not have an ORCID`);
+                  context.logger.debug(`Skipping ORCID addWork because user ${primaryOwner?.id} does not have an ORCID`);
                 }
               }
 

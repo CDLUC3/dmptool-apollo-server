@@ -406,7 +406,7 @@ export type AdminNotificationResults = {
   /** The timestamp when the Object was created */
   created?: Maybe<Scalars['String']['output']>;
   /** The user who created the notification */
-  createdBy?: Maybe<User>;
+  createdBy?: Maybe<UserSummary>;
   /** The user who created the Object */
   createdById?: Maybe<Scalars['Int']['output']>;
   /** Errors associated with the Object */
@@ -726,7 +726,7 @@ export type AlternateIdentifier = {
   /** The plan associated with the alternate identifier */
   plan?: Maybe<Plan>;
   /** The user who created the plan */
-  planCreator?: Maybe<User>;
+  planCreator?: Maybe<UserSummary>;
 };
 
 /** Errors associated with the AlternateIdentifier */
@@ -789,7 +789,7 @@ export type AnswerComment = {
   /** The user who last modified the Object */
   modifiedById?: Maybe<Scalars['Int']['output']>;
   /** User who made the comment */
-  user?: Maybe<User>;
+  user?: Maybe<UserSummary>;
 };
 
 /** A collection of errors related to the Answer Comment */
@@ -1358,7 +1358,7 @@ export type Guidance = {
   /** The timestamp when the Object was last modified */
   modified?: Maybe<Scalars['String']['output']>;
   /** User who modified the guidance last */
-  modifiedBy?: Maybe<User>;
+  modifiedBy?: Maybe<UserSummary>;
   /** The user who last modified the Object */
   modifiedById?: Maybe<Scalars['Int']['output']>;
   /** The Tag associated with the guidance */
@@ -1405,7 +1405,7 @@ export type GuidanceGroup = {
   /** The timestamp when the Object was last modified */
   modified?: Maybe<Scalars['String']['output']>;
   /** User who modified the guidance group last */
-  modifiedBy?: Maybe<User>;
+  modifiedBy?: Maybe<UserSummary>;
   /** The user who last modified the Object */
   modifiedById?: Maybe<Scalars['Int']['output']>;
   /** The name of the GuidanceGroup */
@@ -2911,7 +2911,7 @@ export type Plan = {
   /** The affiliation that owns the plan */
   owner?: Maybe<Affiliation>;
   /** The user who created the plan */
-  planCreator?: Maybe<User>;
+  planCreator?: Maybe<UserSummary>;
   /** The progress the user has made within the plan */
   progress?: Maybe<PlanProgress>;
   /** The project the plan is associated with */
@@ -2974,7 +2974,7 @@ export type PlanFeedback = {
   /** The timestamp that the feedback was marked as complete */
   completed?: Maybe<Scalars['String']['output']>;
   /** The admin who completed the feedback round */
-  completedBy?: Maybe<User>;
+  completedBy?: Maybe<UserSummary>;
   /** The timestamp when the Object was created */
   created?: Maybe<Scalars['String']['output']>;
   /** The user who created the Object */
@@ -2996,7 +2996,7 @@ export type PlanFeedback = {
   /** The timestamp of when the user requested the feedback */
   requested?: Maybe<Scalars['String']['output']>;
   /** The user who requested the round of feedback */
-  requestedBy?: Maybe<User>;
+  requestedBy?: Maybe<UserSummary>;
   /** An overall summary that can be sent to the user upon completion */
   summaryText?: Maybe<Scalars['String']['output']>;
 };
@@ -3022,7 +3022,7 @@ export type PlanFeedbackComment = {
   /** The user who last modified the Object */
   modifiedById?: Maybe<Scalars['Int']['output']>;
   /** User who made the comment */
-  user?: Maybe<User>;
+  user?: Maybe<UserSummary>;
 };
 
 /** A collection of errors related to the PlanFeedbackComment */
@@ -3115,7 +3115,7 @@ export type PlanGuidance = {
   /** The id of the plan */
   planId: Scalars['Int']['output'];
   /** The user who selected the guidance */
-  user?: Maybe<User>;
+  user?: Maybe<UserSummary>;
   /** The id of the user in the plan who selected the guidance */
   userId: Scalars['Int']['output'];
 };
@@ -3282,7 +3282,7 @@ export type PlanSearchResult = {
   /** The user who last modified the Object */
   modifiedBy?: Maybe<Scalars['String']['output']>;
   /** The user who created the plan */
-  planCreator?: Maybe<User>;
+  planCreator?: Maybe<UserSummary>;
   /** The timestamp for when the Plan was registered/published */
   registered?: Maybe<Scalars['String']['output']>;
   /** The person who published/registered the plan */
@@ -3580,7 +3580,7 @@ export type ProjectCollaborator = {
   /** The unique identifer for the Object */
   id?: Maybe<Scalars['Int']['output']>;
   /** The user who invited the collaborator */
-  invitedBy?: Maybe<User>;
+  invitedBy?: Maybe<UserSummary>;
   /** The timestamp when the Object was last modifed */
   modified?: Maybe<Scalars['String']['output']>;
   /** The user who last modified the Object */
@@ -3590,7 +3590,7 @@ export type ProjectCollaborator = {
   /** The project member id */
   projectMemberId?: Maybe<Scalars['Int']['output']>;
   /** The collaborator (if they have an account) */
-  user?: Maybe<User>;
+  user?: Maybe<UserSummary>;
 };
 
 export type ProjectCollaboratorAccessLevel =
@@ -5606,7 +5606,7 @@ export type TagInput = {
 export type Template = {
   __typename?: 'Template';
   /** Admin users associated with the template's owner */
-  admins?: Maybe<Array<User>>;
+  admins?: Maybe<Array<UserSummary>>;
   /** Whether or not this Template is designated as a 'Best Practice' template */
   bestPractice: Scalars['Boolean']['output'];
   /** Users from different affiliations who have been invited to collaborate on this template */
@@ -5679,7 +5679,7 @@ export type TemplateCollaborator = {
   /** The unique identifer for the Object */
   id?: Maybe<Scalars['Int']['output']>;
   /** The user who invited the collaborator */
-  invitedBy?: Maybe<User>;
+  invitedBy?: Maybe<UserSummary>;
   /** The timestamp when the Object was last modifed */
   modified?: Maybe<Scalars['String']['output']>;
   /** The user who last modified the Object */
@@ -5687,7 +5687,7 @@ export type TemplateCollaborator = {
   /** The template the collaborator may edit */
   template?: Maybe<Template>;
   /** The collaborator (if they have an account) */
-  user?: Maybe<User>;
+  user?: Maybe<UserSummary>;
 };
 
 /** A collection of errors related to the TemplateCollaborator */
@@ -6393,6 +6393,27 @@ export type UserSearchResults = PaginatedQueryResults & {
   totalCount?: Maybe<Scalars['Int']['output']>;
 };
 
+/**
+ * A minimal view of a user for use when another object references them (e.g. a plan's creator).
+ * It intentionally excludes plans, projects, notification settings, login details, etc. so that
+ * traversing the graph from one object to a user can never expose other protected data.
+ */
+export type UserSummary = {
+  __typename?: 'UserSummary';
+  /** The user's organizational affiliation */
+  affiliation?: Maybe<Affiliation>;
+  /** The user's primary email address */
+  email?: Maybe<Scalars['String']['output']>;
+  /** The user's first/given name */
+  givenName?: Maybe<Scalars['String']['output']>;
+  /** The unique identifier for the user */
+  id?: Maybe<Scalars['Int']['output']>;
+  /** The user's role within the DMPTool */
+  role?: Maybe<UserRole>;
+  /** The user's last/family name */
+  surName?: Maybe<Scalars['String']['output']>;
+};
+
 /** A snapshot of a CustomQuestion when the template customization was published. */
 export type VersionedCustomQuestion = {
   __typename?: 'VersionedCustomQuestion';
@@ -6872,7 +6893,7 @@ export type VersionedTemplate = {
   /** The type of version: Published or Draft (default: Draft) */
   versionType?: Maybe<TemplateVersionType>;
   /** The publisher of the Template */
-  versionedBy?: Maybe<User>;
+  versionedBy?: Maybe<UserSummary>;
   /** The VersionedSections that go with the VersionedTemplate */
   versionedSections?: Maybe<Array<VersionedSection>>;
   /** The template's availability setting: Public is available to everyone, Private only your affiliation */
@@ -7428,6 +7449,7 @@ export type ResolversTypes = {
   UserErrors: ResolverTypeWrapper<UserErrors>;
   UserRole: UserRole;
   UserSearchResults: ResolverTypeWrapper<UserSearchResults>;
+  UserSummary: ResolverTypeWrapper<UserSummary>;
   VersionedCustomQuestion: ResolverTypeWrapper<VersionedCustomQuestion>;
   VersionedCustomQuestionErrors: ResolverTypeWrapper<VersionedCustomQuestionErrors>;
   VersionedCustomSection: ResolverTypeWrapper<VersionedCustomSection>;
@@ -7705,6 +7727,7 @@ export type ResolversParentTypes = {
   UserEmailErrors: UserEmailErrors;
   UserErrors: UserErrors;
   UserSearchResults: UserSearchResults;
+  UserSummary: UserSummary;
   VersionedCustomQuestion: VersionedCustomQuestion;
   VersionedCustomQuestionErrors: VersionedCustomQuestionErrors;
   VersionedCustomSection: VersionedCustomSection;
@@ -7768,7 +7791,7 @@ export type AdminNotificationMetadataResolvers<ContextType = MyContext, ParentTy
 export type AdminNotificationResultsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['AdminNotificationResults'] = ResolversParentTypes['AdminNotificationResults']> = {
   affiliationId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  createdBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  createdBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['AdminNotificationErrors']>, ParentType, ContextType>;
   feedback?: Resolver<Maybe<ResolversTypes['PlanFeedback']>, ParentType, ContextType>;
@@ -7906,7 +7929,7 @@ export type AlternateIdentifierResolvers<ContextType = MyContext, ParentType ext
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   plan?: Resolver<Maybe<ResolversTypes['Plan']>, ParentType, ContextType>;
-  planCreator?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  planCreator?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
 };
 
 export type AlternateIdentifierErrorsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['AlternateIdentifierErrors'] = ResolversParentTypes['AlternateIdentifierErrors']> = {
@@ -7941,7 +7964,7 @@ export type AnswerCommentResolvers<ContextType = MyContext, ParentType extends R
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  user?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
 };
 
 export type AnswerCommentErrorsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['AnswerCommentErrors'] = ResolversParentTypes['AnswerCommentErrors']> = {
@@ -8213,7 +8236,7 @@ export type GuidanceResolvers<ContextType = MyContext, ParentType extends Resolv
   guidanceText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  modifiedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  modifiedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   tag?: Resolver<Maybe<ResolversTypes['Tag']>, ParentType, ContextType>;
   tagId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
@@ -8239,7 +8262,7 @@ export type GuidanceGroupResolvers<ContextType = MyContext, ParentType extends R
   latestPublishedDate?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   latestPublishedVersion?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  modifiedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  modifiedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   optionalSubset?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
@@ -8582,7 +8605,7 @@ export type PlanResolvers<ContextType = MyContext, ParentType extends ResolversP
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   myAccessLevel?: Resolver<Maybe<ResolversTypes['ProjectCollaboratorAccessLevel']>, ParentType, ContextType>;
   owner?: Resolver<Maybe<ResolversTypes['Affiliation']>, ParentType, ContextType>;
-  planCreator?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  planCreator?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   progress?: Resolver<Maybe<ResolversTypes['PlanProgress']>, ParentType, ContextType>;
   project?: Resolver<Maybe<ResolversTypes['Project']>, ParentType, ContextType>;
   readOnly?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
@@ -8618,7 +8641,7 @@ export type PlanErrorsResolvers<ContextType = MyContext, ParentType extends Reso
 
 export type PlanFeedbackResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PlanFeedback'] = ResolversParentTypes['PlanFeedback']> = {
   completed?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  completedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  completedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   createdById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['PlanFeedbackErrors']>, ParentType, ContextType>;
@@ -8629,7 +8652,7 @@ export type PlanFeedbackResolvers<ContextType = MyContext, ParentType extends Re
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   plan?: Resolver<Maybe<ResolversTypes['Plan']>, ParentType, ContextType>;
   requested?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  requestedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  requestedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   summaryText?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
 };
 
@@ -8643,7 +8666,7 @@ export type PlanFeedbackCommentResolvers<ContextType = MyContext, ParentType ext
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  user?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
 };
 
 export type PlanFeedbackCommentErrorsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['PlanFeedbackCommentErrors'] = ResolversParentTypes['PlanFeedbackCommentErrors']> = {
@@ -8695,7 +8718,7 @@ export type PlanGuidanceResolvers<ContextType = MyContext, ParentType extends Re
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   plan?: Resolver<Maybe<ResolversTypes['Plan']>, ParentType, ContextType>;
   planId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  user?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   userId?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
 };
 
@@ -8774,7 +8797,7 @@ export type PlanSearchResultResolvers<ContextType = MyContext, ParentType extend
   members?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedBy?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  planCreator?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  planCreator?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   registered?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   registeredBy?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   status?: Resolver<Maybe<ResolversTypes['PlanStatus']>, ParentType, ContextType>;
@@ -8952,12 +8975,12 @@ export type ProjectCollaboratorResolvers<ContextType = MyContext, ParentType ext
   email?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['ProjectCollaboratorErrors']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  invitedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  invitedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   project?: Resolver<Maybe<ResolversTypes['Project']>, ParentType, ContextType>;
   projectMemberId?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  user?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
 };
 
 export type ProjectCollaboratorErrorsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['ProjectCollaboratorErrors'] = ResolversParentTypes['ProjectCollaboratorErrors']> = {
@@ -9658,7 +9681,7 @@ export type TagErrorsResolvers<ContextType = MyContext, ParentType extends Resol
 };
 
 export type TemplateResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['Template'] = ResolversParentTypes['Template']> = {
-  admins?: Resolver<Maybe<Array<ResolversTypes['User']>>, ParentType, ContextType>;
+  admins?: Resolver<Maybe<Array<ResolversTypes['UserSummary']>>, ParentType, ContextType>;
   bestPractice?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   collaborators?: Resolver<Maybe<Array<ResolversTypes['TemplateCollaborator']>>, ParentType, ContextType>;
   created?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
@@ -9689,11 +9712,11 @@ export type TemplateCollaboratorResolvers<ContextType = MyContext, ParentType ex
   email?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   errors?: Resolver<Maybe<ResolversTypes['TemplateCollaboratorErrors']>, ParentType, ContextType>;
   id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
-  invitedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  invitedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   modified?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   modifiedById?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   template?: Resolver<Maybe<ResolversTypes['Template']>, ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  user?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
 };
 
 export type TemplateCollaboratorErrorsResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['TemplateCollaboratorErrors'] = ResolversParentTypes['TemplateCollaboratorErrors']> = {
@@ -9901,6 +9924,15 @@ export type UserSearchResultsResolvers<ContextType = MyContext, ParentType exten
   nextCursor?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   totalCount?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+};
+
+export type UserSummaryResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['UserSummary'] = ResolversParentTypes['UserSummary']> = {
+  affiliation?: Resolver<Maybe<ResolversTypes['Affiliation']>, ParentType, ContextType>;
+  email?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  givenName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  id?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  role?: Resolver<Maybe<ResolversTypes['UserRole']>, ParentType, ContextType>;
+  surName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
 };
 
 export type VersionedCustomQuestionResolvers<ContextType = MyContext, ParentType extends ResolversParentTypes['VersionedCustomQuestion'] = ResolversParentTypes['VersionedCustomQuestion']> = {
@@ -10165,7 +10197,7 @@ export type VersionedTemplateResolvers<ContextType = MyContext, ParentType exten
   template?: Resolver<Maybe<ResolversTypes['Template']>, ParentType, ContextType>;
   version?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   versionType?: Resolver<Maybe<ResolversTypes['TemplateVersionType']>, ParentType, ContextType>;
-  versionedBy?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  versionedBy?: Resolver<Maybe<ResolversTypes['UserSummary']>, ParentType, ContextType>;
   versionedSections?: Resolver<Maybe<Array<ResolversTypes['VersionedSection']>>, ParentType, ContextType>;
   visibility?: Resolver<ResolversTypes['TemplateVisibility'], ParentType, ContextType>;
 };
@@ -10417,6 +10449,7 @@ export type Resolvers<ContextType = MyContext> = {
   UserEmailErrors?: UserEmailErrorsResolvers<ContextType>;
   UserErrors?: UserErrorsResolvers<ContextType>;
   UserSearchResults?: UserSearchResultsResolvers<ContextType>;
+  UserSummary?: UserSummaryResolvers<ContextType>;
   VersionedCustomQuestion?: VersionedCustomQuestionResolvers<ContextType>;
   VersionedCustomQuestionErrors?: VersionedCustomQuestionErrorsResolvers<ContextType>;
   VersionedCustomSection?: VersionedCustomSectionResolvers<ContextType>;

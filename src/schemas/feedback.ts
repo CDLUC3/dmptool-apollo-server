@@ -51,11 +51,11 @@ export const typeDefs = gql`
     "The timestamp of when the user requested the feedback"
     requested: String
     "The user who requested the round of feedback"
-    requestedBy: User
+    requestedBy: UserSummary
     "The timestamp that the feedback was marked as complete"
     completed: String
     "The admin who completed the feedback round"
-    completedBy: User
+    completedBy: UserSummary
     "An overall summary that can be sent to the user upon completion"
     summaryText: String
     "Message user sent to org when requesting feedback, which can be NULL"
@@ -86,7 +86,7 @@ export const typeDefs = gql`
     "The comment"
     commentText: String
     "User who made the comment"
-    user: User
+    user: UserSummary
   }
 
   "A collection of errors related to the PlanFeedback"

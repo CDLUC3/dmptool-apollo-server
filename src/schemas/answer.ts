@@ -90,7 +90,7 @@ export const typeDefs = gql`
     "The comment"
     commentText: String!
     "User who made the comment"
-    user: User
+    user: UserSummary
   }
 
   "A collection of errors related to the Answer Comment"

@@ -26,6 +26,7 @@ import { sendProjectCollaborationEmail } from '../services/emailService.js';
 import { prepareObjectForLogs } from "../logger.js";
 import { GraphQLError } from "graphql";
 import { isNullOrUndefined, normaliseDateTime, ORCID_REGEX } from "../utils/helpers.js";
+import { resolveEmail } from '../utils/emailMasking.js';
 import { PaginationOptionsForCursors } from "../types/general.js";
 
 export const resolvers: Resolvers = {
@@ -385,7 +386,17 @@ export const resolvers: Resolvers = {
     },
   },
 
+  CollaboratorSearchResult: {
+    email: (parent: CollaboratorSearchResult, _, context: MyContext): string | null => {
+      return resolveEmail(parent?.email, context);
+    },
+  },
+
   ProjectCollaborator: {
+    email: (parent: ProjectCollaborator, _, context: MyContext): string | null => {
+      return resolveEmail(parent?.email, context);
+    },
+
     // Chained resolver to fetch the User record
     user: async (parent: ProjectCollaborator, _, context: MyContext): Promise<User> => {
       if (!isNullOrUndefined(parent?.userId)) {
@@ -412,6 +423,10 @@ export const resolvers: Resolvers = {
   },
 
   TemplateCollaborator: {
+    email: (parent: TemplateCollaborator, _, context: MyContext): string | null => {
+      return resolveEmail(parent?.email, context);
+    },
+
     // Chained resolver to fetch the Template info
     template: async (parent: TemplateCollaborator, _, context: MyContext): Promise<Template> => {
       if (!isNullOrUndefined(parent?.templateId)) {

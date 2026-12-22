@@ -52,7 +52,7 @@ export const typeDefs = gql`
     tag: Tag
 
     "User who modified the guidance last"
-    modifiedBy: User
+    modifiedBy: UserSummary
   }
 
   "A collection of errors related to Guidance"
@@ -112,7 +112,7 @@ export const typeDefs = gql`
     "The affiliation the guidance is associated with"
     affiliation: Affiliation
     "The user who selected the guidance"
-    user: User
+    user: UserSummary
   }
 
   "A collection of errors related to PlanGuidance"

@@ -207,7 +207,7 @@ export const typeDefs = gql`
     "The major.minor semantic version"
     version: String!
     "The publisher of the Template"
-    versionedBy: User
+    versionedBy: UserSummary
     "The type of version: Published or Draft (default: Draft)"
     versionType: TemplateVersionType
     "A comment/note the user enters when publishing the Template"

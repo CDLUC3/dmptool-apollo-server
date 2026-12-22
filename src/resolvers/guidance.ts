@@ -404,6 +404,12 @@ export const resolvers: Resolvers = {
       }
       return null;
     },
+    user: async (parent: PlanGuidance, _, context: MyContext): Promise<User | null> => {
+      if (parent?.userId) {
+        return await User.findById('Chained PlanGuidance.user', context, parent.userId);
+      }
+      return null;
+    },
     created: (parent: PlanGuidance) => {
       return normaliseDateTime(parent.created);
     },

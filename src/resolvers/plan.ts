@@ -829,7 +829,7 @@ export const resolvers: Resolvers = {
 
                   }
                 } else {
-                  context.logger.debug(`Skipping ORCID addWork because user ${primaryOwner.id} does not have an ORCID`);
+                  context.logger.debug(`Skipping ORCID addWork because user ${primaryOwner?.id} does not have an ORCID`);
                 }
               }
 

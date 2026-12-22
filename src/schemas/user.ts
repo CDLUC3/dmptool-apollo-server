@@ -127,6 +127,26 @@ export const typeDefs = gql`
     passwordChangedAt: String
   }
 
+  """
+  A minimal view of a user for use when another object references them (e.g. a plan's creator).
+  It intentionally excludes plans, projects, notification settings, login details, etc. so that
+  traversing the graph from one object to a user can never expose other protected data.
+  """
+  type UserSummary {
+    "The unique identifier for the user"
+    id: Int
+    "The user's first/given name"
+    givenName: String
+    "The user's last/family name"
+    surName: String
+    "The user's role within the DMPTool"
+    role: UserRole
+    "The user's organizational affiliation"
+    affiliation: Affiliation
+    "The user's primary email address"
+    email: String
+  }
+
   type UserSearchResults implements PaginatedQueryResults {
     "The TemplateSearchResults that match the search criteria"
     items: [User]

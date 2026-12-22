@@ -136,7 +136,7 @@ export const typeDefs = gql`
     "Users from different affiliations who have been invited to collaborate on this template"
     collaborators: [TemplateCollaborator!]
     "Admin users associated with the template's owner"
-    admins: [User!]
+    admins: [UserSummary!]
 
     "The funder and sample plan links associated with the Template (optionally filtered by type)"
     links(linkType: TemplateLinkType): [TemplateLink!]

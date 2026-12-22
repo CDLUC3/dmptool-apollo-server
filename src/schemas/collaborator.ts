@@ -59,9 +59,9 @@ export const typeDefs = gql`
     "The collaborator's email"
     email: String!
     "The collaborator (if they have an account)"
-    user: User
+    user: UserSummary
     "The user who invited the collaborator"
-    invitedBy: User
+    invitedBy: UserSummary
   }
 
   "A collection of errors related to the TemplateCollaborator"
@@ -97,9 +97,9 @@ export const typeDefs = gql`
     "The collaborator's email"
     email: String!
     "The collaborator (if they have an account)"
-    user: User
+    user: UserSummary
     "The user who invited the collaborator"
-    invitedBy: User
+    invitedBy: UserSummary
     "The user's access level"
     accessLevel: ProjectCollaboratorAccessLevel
   }

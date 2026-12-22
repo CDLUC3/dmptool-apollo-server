@@ -83,7 +83,7 @@ export const typeDefs = gql`
     "The feedback round associated with the notification (the round that was open when the notification was created)"
     feedback: PlanFeedback
     "The user who created the notification"
-    createdBy: User
+    createdBy: UserSummary
     }
 
   "A collection of errors related to the Section"

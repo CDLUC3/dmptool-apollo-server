@@ -12,6 +12,7 @@ import { handleAsyncUpdates, updateMemberRoles } from '../services/planService.j
 import { GraphQLError } from 'graphql';
 import { Plan } from '../models/Plan.js';
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
+import { resolveEmail } from '../utils/emailMasking.js';
 import { ProjectCollaboratorAccessLevel } from "../models/Collaborator.js";
 import { resolveAffiliation } from '../services/affiliationService.js';
 
@@ -500,6 +501,9 @@ export const resolvers: Resolvers = {
   },
 
   ProjectMember: {
+    email: (parent: ProjectMember, _, context: MyContext): string | null => {
+      return resolveEmail(parent?.email, context);
+    },
     project: async (parent: ProjectMember, _, context: MyContext): Promise<Project> => {
       if (parent?.projectId) {
         return await Project.findById('Chained ProjectMember.project', context, parent.projectId);

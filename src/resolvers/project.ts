@@ -1,5 +1,5 @@
 import { prepareObjectForLogs } from '../logger.js';
-import { ExternalProject, ProjectSearchResults, Resolvers } from "../types.js";
+import { ExternalMember, ExternalProject, ProjectSearchResults, Resolvers } from "../types.js";
 import { Project, ProjectSearchResult } from "../models/Project.js";
 import {
   ProjectCollaborator,
@@ -33,6 +33,7 @@ import {
   normaliseDateTime
 } from '../utils/helpers.js';
 import { validateEmail } from '../utils/helpers.js';
+import { resolveEmail } from '../utils/emailMasking.js';
 import {
   PaginationOptionsForCursors,
   PaginationOptionsForOffsets,
@@ -514,6 +515,11 @@ export const resolvers: Resolvers = {
     modified: (parent: Project) => {
       return normaliseDateTime(parent.modified);
     }
+  },
+  ExternalMember: {
+    email: (parent: ExternalMember, _, context: MyContext): string | null => {
+      return resolveEmail(parent?.email, context);
+    },
   },
   ProjectSearchResult: {
     plans: async (parent: Project, _, context: MyContext): Promise<PlanSearchResult[]> => {

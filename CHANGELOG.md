@@ -3,6 +3,8 @@
 ## v0.1.0
 
 ### Added
+- Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
+- Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added unit tests for plan resolvers
 - Added schema and resolver to update a plan's `featured` flag
 - Added resolver and schema to allow external OAuth connection info to be fetched and revoked
@@ -522,6 +524,8 @@
 - Related works stored procedures so that they can insert existing related works and ground truth data.
 
 ### Added
+- Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
+- Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added unit tests for the license resolver
 - Added endpoint for returning summary stats for related works associated with a plan.
 - Added ability to manually add a related work via a DOI.
@@ -554,6 +558,8 @@
 prior to 2025-12-05
 
 ### Added
+- Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
+- Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added local data migrations to set default member role and set the createdById for seed users 
 - Added a `allProjects` resolver to return all projects relevant to the Admin
 - Added a new `test-no-db` script to `package.json` to run all tests but the ones that need a running docker env
@@ -603,6 +609,8 @@ prior to 2025-12-05
 prior to 2025-10-21
 
 ### Added
+- Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
+- Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added migration for the `guidance`-related tables [#483]
 - Added planFeedbackStatus resolver and tests (status of NONE, REQUESTED, COMPLETE)
 - Added related works resolvers and tests.
@@ -690,6 +698,8 @@ prior to 2025-10-21
 ## v0.2 - Initial deploy to the stage environment
 
 ### Added
+- Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
+- Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added `findFilledAnswersByQuestionIds` which takes plan and question ids and only returns filled answers for those questions.
 - Added data migration to clean up old question JSON so it conforms with new @dmptool/types schemas
 - Added data migration to drop the old `questionTypes` table
@@ -932,6 +942,8 @@ prior to 2025-10-21
 Initial Apollo Server build
 
 ### Added
+- Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
+- Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added unit tests for User model and contributorRole resolver, and added @types/pino
 - Added editor config
 - initial Apollo server config

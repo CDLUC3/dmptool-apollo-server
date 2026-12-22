@@ -32,6 +32,7 @@ import {
   PaginationType
 } from "../types/general.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
+import { resolveEmail, resolveEmails } from '../utils/emailMasking.js';
 import { GuidanceGroup } from "../models/GuidanceGroup.js";
 import {
   getAffiliationsWithGuidanceForTemplate
@@ -438,6 +439,12 @@ export const resolvers: Resolvers = {
   },
 
   Affiliation: {
+    contactEmail: (parent: ResolversParentTypes['Affiliation'], _, context: MyContext): string | null => {
+      return resolveEmail(parent?.contactEmail, context);
+    },
+    feedbackEmails: (parent: ResolversParentTypes['Affiliation'], _, context: MyContext): string[] | null => {
+      return resolveEmails(parent?.feedbackEmails, context);
+    },
     logoURI: (parent: Affiliation): string => {
       return `${CDN_BASE_URL}${parent.logoName}`;
     },

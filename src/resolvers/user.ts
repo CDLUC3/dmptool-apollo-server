@@ -9,6 +9,7 @@ import { AuthenticationError, ForbiddenError, InternalServerError, NotFoundError
 import { defaultLanguageId } from "../models/Language.js";
 import { anonymizeUser, mergeUsers } from "../services/userService.js";
 import { processOtherAffiliationName } from "../services/affiliationService.js";
+import { resolveEmail } from '../utils/emailMasking.js';
 import { prepareObjectForLogs } from "../logger.js";
 import { GraphQLError } from "graphql";
 import { PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
@@ -661,7 +662,7 @@ export const resolvers: Resolvers = {
     // Chained resolver to fetch the primary email address
     email: async (parent: User, _, context): Promise<string | null> => {
       const primaryEmail = await UserEmail.findPrimaryByUserId('Chained User.email', context, parent.id);
-      return primaryEmail ? primaryEmail.email : null;
+      return resolveEmail(primaryEmail?.email, context);
     },
     hasSSO: async (parent: User): Promise<boolean> => {
       return Boolean(parent?.ssoId);
@@ -686,5 +687,24 @@ export const resolvers: Resolvers = {
     modified: (parent: User) => {
       return normaliseDateTime(parent.modified);
     }
+  },
+
+  // Minimal user info for chained resolvers. Never add plans, projects, etc. here
+  UserSummary: {
+    affiliation: async (parent: User, _, context): Promise<Affiliation> => {
+      if (!parent?.affiliationId) return null;
+      return await Affiliation.findByURI('Chained UserSummary.affiliation', context, parent.affiliationId);
+    },
+    email: async (parent: User, _, context): Promise<string | null> => {
+      if (isNullOrUndefined(parent?.id)) return null;
+      const primaryEmail = await UserEmail.findPrimaryByUserId('Chained UserSummary.email', context, parent.id);
+      return resolveEmail(primaryEmail?.email, context);
+    },
+  },
+
+  UserEmail: {
+    email: (parent: UserEmail, _, context): string | null => {
+      return resolveEmail(parent?.email, context);
+    },
   },
 };

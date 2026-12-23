@@ -83,7 +83,7 @@ const { Template } = await import('../../models/Template.js');
 const { Tag } = await import('../../models/Tag.js');
 const { QuestionConditionGroup } = await import('../../models/QuestionConditionGroup.js');
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let adminToken: MyContext['token'];
 let query: string;

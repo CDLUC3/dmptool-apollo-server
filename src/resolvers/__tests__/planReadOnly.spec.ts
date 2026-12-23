@@ -5,6 +5,7 @@ import assert from "assert";
 import { jest } from '@jest/globals';
 
 import { mockAppConfigs, mockAppLogger } from '../../__tests__/mockConfigs.js';
+import { MyContext } from "../../context.js";
 
 mockAppConfigs();
 mockAppLogger();
@@ -39,7 +40,7 @@ const PLAN_QUERY = `
   }
 `;
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let plan: any;
 let mockFindCollaborator: any;
 

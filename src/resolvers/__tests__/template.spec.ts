@@ -84,7 +84,7 @@ const { VersionedTemplateLink } = await import("../../models/VersionedTemplateLi
 const { AdminNotification } = await import("../../models/AdminNotifications.js");
 
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let templateId: number;
 let adminToken: MyContext['token'];

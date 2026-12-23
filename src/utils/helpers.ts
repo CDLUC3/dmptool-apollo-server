@@ -3,7 +3,12 @@ import { generalConfig } from "../config/generalConfig.js";
 
 export const ORCID_REGEX = /^(https?:\/\/)?(www\.|pub\.|api\.)?(sandbox\.)?(orcid\.org\/)?([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])$/;
 
-// Ensure that the ORCID is in the correct format (https://orcid.org/0000-0000-0000-0000)
+/**
+ * Formats an ORCID identifier to ensure it is in the correct format (https://orcid.org/0000-0000-0000-0000).
+ *
+ * @param orcidIn The ORCID identifier to format.
+ * @return The formatted ORCID identifier, or null if the input is not a valid ORCID.
+ */
 export function formatORCID(orcidIn: string): string {
   // If it is blank or already in the correct format, return it
   if (!valueIsEmpty(orcidIn) && (orcidIn.match(ORCID_REGEX) && orcidIn.startsWith('http'))) return normaliseHttpProtocol(orcidIn);
@@ -17,6 +22,28 @@ export function formatORCID(orcidIn: string): string {
   return null;
 }
 
+/**
+ * Convert a string to an integer, returning a fallback value if the string is
+ * not a valid positive integer.
+ *
+ * @param value The string to convert to an integer.
+ * @param fallback The fallback value to return if the string is not a valid positive integer.
+ * @returns The integer value of the string, or the fallback value if the string is not valid.
+ */
+export const stringToInt = (value: string | undefined, fallback: number): number => {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isNaN(parsed) || parsed <= 0 ? fallback : parsed;
+}
+
+/**
+ * Converts a string to an array using the specified delimiter. If the input is
+ * not a string, returns the provided default response.
+ *
+ * @param array The input value to convert to an array.
+ * @param delimiter The delimiter to use for splitting the string (default is a space).
+ * @param defaultResponse The default response to return if the input is not a string (default is an empty array).
+ * @returns An array of strings if the input is a string, or the default response if not.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function stringToArray(array: any, delimiter = ' ', defaultResponse: string[] = []): string[] {
   if (typeof array === 'string') {
@@ -25,7 +52,14 @@ export function stringToArray(array: any, delimiter = ' ', defaultResponse: stri
   return array || defaultResponse;
 }
 
-// Convert a string to a value within an enum
+/**
+ * Converts a string to an enum value, returning null if the string does not match
+ * any value in the enum.
+ *
+ * @param enumType The enum type to convert the string to.
+ * @param str The string to convert to an enum value.
+ * @returns The corresponding enum value if the string matches, or null if not.
+ */
 // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style
 export function stringToEnumValue<T extends { [key: string]: string }>(
   enumType: T,
@@ -34,7 +68,12 @@ export function stringToEnumValue<T extends { [key: string]: string }>(
   return Object.values(enumType).includes(str as T[keyof T]) ? (str as T[keyof T]) : null;
 }
 
-// Capitalize the first letter of the string.
+/**
+ * Capitalizes the first letter of the given string.
+ *
+ * @param str The string to capitalize.
+ * @returns The string with the first letter capitalized, or an empty string if the input is empty.
+ */
 export function capitalizeFirstLetter(str: string): string {
   if (str) {
     const val = str.trim();
@@ -48,8 +87,16 @@ export function capitalizeFirstLetter(str: string): string {
 }
 
 
-// Remove know Protocol and Domain portions of identifiers from the string
-// Handles removal of http:// and https:// protocols by removing them from string and base URLs
+/**
+ * Strips known identifier base URLs from the given string, returning only the identifier portion.
+ * This function normalizes the input string and compares it against known base URLs for DMP, ORCID, and ROR.
+ * If a match is found, the base URL is removed and the remaining identifier is returned.
+ * If no match is found, the original string is returned with leading slashes removed and whitespace trimmed.
+ *
+ * @param str The input string containing the identifier.
+ * @returns The identifier portion of the string with known base URLs removed, or
+ * the original string if no match is found.
+ */
 export function stripIdentifierBaseURL(str: string): string {
   if (!str) return '';
 
@@ -72,8 +119,14 @@ export function stripIdentifierBaseURL(str: string): string {
     .trim();
 }
 
-// Remove know Protocol and Domain portions of identifiers from the ORCID string
-// Handles removal of http:// and https:// protocols by removing them from string and base URLs
+/**
+ * Strips known Protocol and Domain portions of identifiers from the ORCID string.
+ * Handles removal of http:// and https:// protocols by removing them from string and base URLs.
+ *
+ * @param str The input string containing the ORCID identifier.
+ * @returns The ORCID identifier portion of the string with known base URLs removed, or
+ * the original string if no match is found.
+ */
 export function stripORCIDIdentifierBaseURL(str: string): string {
   if (!str) return '';
 
@@ -88,7 +141,13 @@ export function isNullOrUndefined(value: unknown): boolean {
   return value === null || value === undefined;
 }
 
-// Verify that a string is a valid identifier
+/**
+ * Checks if a given value is empty. A value is considered empty if it is null,
+ * undefined, or an empty string (after trimming whitespace).
+ *
+ * @param value The value to check if it is empty.
+ * @returns True if the value is empty, false otherwise.
+ */
 export function valueIsEmpty(value: string | number | boolean): boolean {
   // Check if the value is null or undefined
   if (isNullOrUndefined(value)) {
@@ -103,6 +162,15 @@ export function valueIsEmpty(value: string | number | boolean): boolean {
 }
 
 // Parse the JSON string and handle null values
+/**
+ * Removes null and undefined values from a JSON string. This function parses the
+ * input JSON string, filters out any null or undefined values, and returns a new
+ * JSON string without those values. If the input is not a valid JSON string, an error is thrown.
+ *
+ * @param json The JSON string to process.
+ * @returns A new JSON string with null and undefined values removed.
+ * @throws An error if the input is not a valid JSON string.
+ */
 export function removeNullAndUndefinedFromJSON(json: string): string {
   try {
     const jsonString = typeof json === 'string' ? json : JSON.stringify(json);
@@ -122,18 +190,33 @@ export function removeNullAndUndefinedFromJSON(json: string): string {
   }
 }
 
-// Date validation
+/**
+ * Validates whether the given string is a date
+ *
+ * @param date The date string to validate.
+ * @returns True if the date string is valid, false otherwise.
+ */
 export function validateDate(date: string): boolean {
   return date !== null && !isNaN(new Date(date).getTime());
 }
 
-// Email address validation
+/**
+ * Validates whether the given string is an email
+ *
+ * @param email The email string to validate.
+ * @returns True if the email string is valid, false otherwise.
+ */
 export function validateEmail(email: string): boolean {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(email);
 }
 
-// URL validation
+/**
+ * Validates whether the given string is a URL
+ *
+ * @param url The URL string to validate.
+ * @returns True if the URL string is valid, false otherwise.
+ */
 export function validateURL(url: string): boolean {
   try {
     new URL(url);
@@ -143,14 +226,26 @@ export function validateURL(url: string): boolean {
   return true;
 }
 
-// Helper that will log and error and terminate the Node process if a critical env variable is missing.
+/**
+ * Verifies that the given environment variable is defined.
+ *
+ * @param variable The name of the environment variable to check.
+ * prints an error to the console if the variable is not defined.
+ */
 export function verifyCriticalEnvVariable(variable: string): void {
   if (process.env[variable] === undefined) {
     console.log(Error(`FATAL ERROR: No ${variable} defined in the environment!`));
   }
 }
 
-// Increment a version number that is a string with a `v` prefix (e.g. v1)
+/**
+ * Increments the numeric portion of a version string by 1. If the version string
+ * does not contain a numeric portion, it is returned unchanged.
+ *
+ * @param version The version string to increment (e.g., "v1.2.3").
+ * @return The incremented version string (e.g., "v1.2.4"), or the original string
+ * if no numeric portion is found.
+ */
 export function incrementVersionNumber(version: string): string {
   // Extract the numeric part using a regular expression
   const match = version.match(/(\d+)$/);
@@ -168,29 +263,55 @@ export function incrementVersionNumber(version: string): string {
   return version;
 }
 
-// Get current date and put it into format that is acceptable to mariaDB
+/**
+ * Returns the current date and time in ISO 9075 format (YYYY-MM-DD HH:MM:SS).
+ *
+ * @returns The current date and time as a string in ISO 9075 format.
+ */
 export function getCurrentDate(): string {
   return formatISO9075(new Date());
 }
 
-// Generate a random floating point number within the specified range
+/**
+ * Generates a random floating-point number within the specified range [min, max).
+ *
+ * @param min The minimum value (inclusive) of the range.
+ * @param max The maximum value (exclusive) of the range.
+ * @returns A random floating-point number within the specified range.
+ */
 export function randomFloatInRange(min: number, max: number): number {
   return Math.random() * (max - min) + min;
 }
 
-// Generate a random hex code
+/**
+ * Generates a random hex code of the specified size.
+ *
+ * @param size The number of characters in the hex code.
+ * @returns A random hex code of the specified size.
+ */
 export function randomHex(size: number): string {
   return [...Array(size)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
 }
 
-// Generate a random number within the specified range
+/**
+ * Generates a random integer within the specified range [min, max).
+ *
+ * @param min The minimum value (inclusive) of the range.
+ * @param max The maximum value (exclusive) of the range.
+ * @returns A random integer within the specified range.
+ */
 export function randomIntInRange(min: number, max: number): number {
   min = Math.ceil(min);
   max = Math.floor(max);
   return Math.floor(Math.random() * (max - min)) + min;
 }
 
-// Normalises a date and time value
+/**
+ * Normalizes a date and time value.
+ *
+ * @param date The date and time value to normalize.
+ * @returns The normalized date and time value, or null if the input is null or undefined.
+ */
 export function normaliseDateTime(date: string | null): string {
   try {
     return isNullOrUndefined(date) ? null : formatISO9075(new Date(date));
@@ -200,14 +321,21 @@ export function normaliseDateTime(date: string | null): string {
   }
 }
 
-// Normalises dates
+/**
+ * Normalizes a date value to the format YYYY-MM-DD. If the input is null or
+ * undefined, returns null.
+ *
+ * @param date The date value to normalize.
+ * @returns The normalized date value in YYYY-MM-DD format, or null if the
+ * input is null or undefined.
+ */
 export function normaliseDate(date: string | null): string {
   // If its null or undefined return null
   if (date === null || date === undefined) {
     return null;
   }
 
-  // Otherwise its a string
+  // Otherwise it's a string
   // Split into parts, convert to integers and only continue if 3 integer parts
   const parts = date
     .split("-")
@@ -221,6 +349,13 @@ export function normaliseDate(date: string | null): string {
   return `${parts[0]}-${String(parts[1]).padStart(2, "0")}-${String(parts[2]).padStart(2, "0")}`;
 }
 
+/**
+ * Strips the HTTP or HTTPS protocol from the beginning of a string. If the input
+ * is null or undefined, returns null.
+ *
+ * @param input The string from which to strip the protocol.
+ * @returns The string without the HTTP or HTTPS protocol, or null if the input is null or undefined.
+ */
 export function stripHttpProtocol(input: string | null) {
   if (isNullOrUndefined(input)) {
     return null;
@@ -228,6 +363,12 @@ export function stripHttpProtocol(input: string | null) {
   return input.trim().replace(/^https?:\/\//, '');
 }
 
+/**
+ * Normalizes the HTTP protocol of a string by ensuring it starts with "https://".
+ *
+ * @param input The string to normalize.
+ * @returns The string with "https://" protocol, or null if the input is null or undefined.
+ */
 export function normaliseHttpProtocol(input: string | null) {
   if (isNullOrUndefined(input)) {
     return null;
@@ -235,7 +376,16 @@ export function normaliseHttpProtocol(input: string | null) {
   return input.trim().replace(/^http:\/\//, 'https://');
 }
 
-// Reorder a list of objects that have a displayOrder property and an id property
+/**
+ * Reorders the display order of objects in a list based on the specified new
+ * display order for a given object.
+ *
+ * @param objectBeingMovedId The ID of the object being moved to a new display order.
+ * @param newDisplayOrder The new display order for the object being moved.
+ * @param list The list of objects to reorder, each object must have an 'id' and
+ * 'displayOrder' property.
+ * @returns A new list of objects with updated display orders.
+ */
 export function reorderDisplayOrder<T extends { id?: number, displayOrder?: number }>(
   objectBeingMovedId: number,
   newDisplayOrder: number,

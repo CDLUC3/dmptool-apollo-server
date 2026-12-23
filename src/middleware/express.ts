@@ -1,6 +1,6 @@
 import { expressMiddleware } from '@as-integrations/express5';
 import { JWTAccessToken } from "../types/general.js";
-import { buildContext } from '../context.js';
+import {buildContext, MyContext} from '../context.js';
 import { ApolloServer } from '@apollo/server';
 import { Request } from 'express-jwt';
 import { Logger } from "pino";
@@ -22,7 +22,7 @@ import { OpenSearch } from "../datasources/openSearch.js";
  * @returns The Express middleware function for the Apollo Server
  */
 export async function attachApolloServer(
-  apolloServer: ApolloServer,
+  apolloServer: ApolloServer<MyContext>,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   cache: any,
   logger: Logger,

@@ -3,7 +3,7 @@ import { jest } from '@jest/globals';
 import casual from "casual";
 
 import { mockAppConfigs, mockAppLogger } from '../../__tests__/mockConfigs.js';
-
+import { MyContext } from "../../context.js";
 
 mockAppConfigs();
 mockAppLogger();
@@ -103,7 +103,7 @@ const { isSuperAdmin, isAdmin } = await import('../../services/authService.js');
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-let testServer: InstanceType<typeof ApolloServer>;
+let testServer: InstanceType<typeof ApolloServer<MyContext>>;
 let adminToken: Awaited<ReturnType<typeof mockToken>>;
 let superAdminToken: Awaited<ReturnType<typeof mockToken>>;
 let researcherToken: Awaited<ReturnType<typeof mockToken>>;

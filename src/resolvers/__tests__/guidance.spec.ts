@@ -4,6 +4,7 @@ import casual from "casual";
 import { jest } from '@jest/globals';
 
 import { mockAppConfigs, mockAppLogger } from '../../__tests__/mockConfigs.js';
+import { MyContext } from "../../context.js";
 
 mockAppConfigs();
 mockAppLogger();
@@ -102,7 +103,7 @@ function asProject(value: any): ProjectInstance {
   return value as ProjectInstance;
 }
 
-let testServer: InstanceType<typeof ApolloServer>;
+let testServer: InstanceType<typeof ApolloServer<MyContext>>;
 let affiliationId: string;
 let adminToken: any;
 let researcherToken: any;

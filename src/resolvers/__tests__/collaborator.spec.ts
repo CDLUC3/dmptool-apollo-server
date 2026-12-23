@@ -54,6 +54,7 @@ jest.unstable_mockModule('../../services/openSearchService.js', () => ({
 
 import type { ApolloServer as ApolloServerType } from "@apollo/server";
 import type { JWTAccessToken } from "../../types/general.js";
+import { MyContext } from "../../context.js";
 
 // Dynamic imports AFTER all mocks are registered
 const { ApolloServer } = await import("@apollo/server");
@@ -77,7 +78,7 @@ const {
 const { User, UserRole } = await import("../../models/User.js");
 const { Template } = await import("../../models/Template.js");
 
-let testServer: ApolloServerType;
+let testServer: ApolloServerType<MyContext>;
 let templateCollaboratorStore: InstanceType<typeof TemplateCollaborator>[];
 let affiliationId: string;
 let templateId: number;

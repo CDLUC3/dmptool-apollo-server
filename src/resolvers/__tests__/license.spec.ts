@@ -41,7 +41,7 @@ const { getCurrentDate } = await import("../../utils/helpers.js");
 const { License, DEFAULT_DMPTOOL_LICENSE_URL } = await import('../../models/License.js');
 
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let token: MyContext['token'];
 let context: MyContext;
 

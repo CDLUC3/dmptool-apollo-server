@@ -65,6 +65,7 @@
     "express-jwt": "8.5.1",
     "fast-xml-parser": "5.12.1",
     "graphql": "16.14.2",
+    "graphql-rate-limit": "3.3.0",
     "graphql-tag": "2.12.7",
     "http-cache-semantics": "4.3.0",
     "is-ci": "4.1.0",
@@ -109,5 +110,10 @@
     "tsx": "4.23.12",
     "typescript": "6.0.3",
     "typescript-eslint": "8.62.1"
+  },
+  "overrides": {
+    "@graphql-tools/utils": "^12.0.1",
+    "glob": "15.0.5",
+    "minimatch": "11.0.13"
   }
 }

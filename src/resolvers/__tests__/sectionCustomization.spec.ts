@@ -89,7 +89,7 @@ const {
 } = await import('../../services/templateCustomizationService.js');
 const { Affiliation } = await import("../../models/Affiliation.js");
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let adminToken: MyContext['token'];
 let query: string;

@@ -80,7 +80,7 @@ const {
   markTemplateCustomizationAsDirty
 } = await import('../../services/templateCustomizationService.js');
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let adminToken: MyContext['token'];
 let query: string;

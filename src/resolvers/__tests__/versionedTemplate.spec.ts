@@ -37,7 +37,7 @@ const { VersionedTemplateLink } = await import("../../models/VersionedTemplateLi
 const { UserRole } = await import("../../models/User.js");
 const { Template } = await import("../../models/Template.js");
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 
 // Proxy call to the Apollo server test server
 async function executeQuery(query: string, variables: any, token: MyContext['token']): Promise<any> {

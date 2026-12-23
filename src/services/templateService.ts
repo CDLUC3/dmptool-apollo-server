@@ -45,6 +45,33 @@ export const hasPermissionOnTemplate = async (context: MyContext, template: Temp
   return false;
 }
 
+/** Check access to a published snapshot or an organization-owned draft/version. */
+export const hasPermissionOnVersionedTemplate = async (
+  context: MyContext,
+  versionedTemplate: VersionedTemplate
+): Promise<boolean> => {
+  if (!context?.token || !versionedTemplate) return false;
+  if (isSuperAdmin(context.token)) return true;
+
+  if (versionedTemplate.versionType === TemplateVersionType.PUBLISHED &&
+      versionedTemplate.visibility === TemplateVisibility.PUBLIC) {
+    return true;
+  }
+
+  if (context.token.affiliationId === versionedTemplate.ownerId) return true;
+
+  if (versionedTemplate.templateId) {
+    const template = await Template.findById(
+      'templateService.hasPermissionOnVersionedTemplate',
+      context,
+      versionedTemplate.templateId
+    );
+    return template ? await hasPermissionOnTemplate(context, template) : false;
+  }
+
+  return false;
+}
+
 // Creates a new Version/Snapshot the specified Template (as a point in time snapshot)
 //    - bumps the `latestPublishVersion` on the specified `template`
 //    - deactivates all of the existing VersionedTemplates in the `versions` array

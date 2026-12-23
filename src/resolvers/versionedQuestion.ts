@@ -4,6 +4,7 @@ import { VersionedQuestion } from "../models/VersionedQuestion.js";
 import { VersionedCustomQuestion } from "../models/VersionedCustomQuestion.js";
 import { Answer } from "../models/Answer.js";
 import { Plan } from "../models/Plan.js";
+
 import { AuthenticationError, ForbiddenError, InternalServerError } from "../utils/graphQLErrors.js";
 import { VersionedQuestionCondition } from "../models/VersionedQuestionCondition.js";
 import { prepareObjectForLogs } from "../logger.js";
@@ -16,6 +17,8 @@ import { VersionedQuestionCustomization } from "../models/VersionedQuestionCusto
 import { Affiliation } from "../models/Affiliation.js";
 import { Tag } from "../models/Tag.js";
 import { PublishedQuestionResult } from "../services/planService.js";
+import { getPlanAndCheckAuthorization } from '../services/planService.js';
+import { VersionedSection } from '../models/VersionedSection.js';
 
 export const resolvers: Resolvers = {
   Query: {
@@ -25,6 +28,10 @@ export const resolvers: Resolvers = {
       const reference = 'publishedQuestionsWithAnsweredFlag resolver';
       try {
         if (isAuthorized(context.token)) {
+          const { plan } = await getPlanAndCheckAuthorization(reference, context, planId);
+          const section = await VersionedSection.findById(reference, context, versionedSectionId);
+          if (!section || section.versionedTemplateId !== plan.versionedTemplateId) throw ForbiddenError();
+
           // Only include custom questions from the user's own org's customization
           const affiliationId = context.token?.affiliationId;
           const [baseQuestions, customQuestions] = await Promise.all([
@@ -191,6 +198,7 @@ export const resolvers: Resolvers = {
           ]);
 
           if (!question) return null;
+
 
           return {
             ...question,

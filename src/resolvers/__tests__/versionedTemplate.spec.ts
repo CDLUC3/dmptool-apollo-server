@@ -31,11 +31,12 @@ const { typeDefs } = await import("../../schema.js");
 const { resolvers } = await import("../../resolver.js");
 const { logger } = await import("../../logger.js");
 const { buildContext, mockToken } = await import("../../__mocks__/context.js");
-const { FunderTemplateSearchResult } = await import("../../models/VersionedTemplate.js");
+const { FunderTemplateSearchResult, VersionedTemplate } = await import("../../models/VersionedTemplate.js");
 const { TemplateLinkType } = await import("../../models/TemplateLink.js");
 const { VersionedTemplateLink } = await import("../../models/VersionedTemplateLink.js");
 const { UserRole } = await import("../../models/User.js");
 const { Template } = await import("../../models/Template.js");
+const { TemplateCollaborator } = await import("../../models/Collaborator.js");
 
 let testServer: ApolloServer;
 
@@ -223,12 +224,46 @@ describe('VersionedTemplate chained resolvers', () => {
 
   it('template looks up the editable template by its id', async () => {
     const context = buildContext(logger, null, null);
-    const template = new Template({ id: 12, name: 'Example template' });
+    context.token = { id: 3, affiliationId: 'owner' } as any;
+    const template = new Template({ id: 12, name: 'Example template', ownerId: 'owner' });
     const findById = jest.spyOn(Template, 'findById').mockResolvedValue(template);
 
     const result = await chained.template({ templateId: 12 }, {}, context);
 
     expect(result).toBe(template);
     expect(findById).toHaveBeenCalledWith(expect.any(String), context, 12);
+  });
+
+  it('does not return an editable template to a caller without template access', async () => {
+    const context = buildContext(logger, null, null);
+    context.token = { id: 3, affiliationId: 'other-org' } as any;
+    jest.spyOn(Template, 'findById').mockResolvedValue(
+      new Template({ id: 12, name: 'Private template', ownerId: 'template-org' })
+    );
+    jest.spyOn(TemplateCollaborator, 'findByTemplateIdAndEmail').mockResolvedValue(null);
+    const result = await chained.template({ templateId: 12 }, {}, context);
+    expect(result).toBeNull();
+  });
+});
+
+describe('versionedTemplate query authorization', () => {
+  it('allows a published public version to an authenticated researcher', async () => {
+    const query = (resolvers as any).Query.versionedTemplate;
+    const context = buildContext(logger, null, null);
+    context.token = { id: 4, role: UserRole.RESEARCHER, affiliationId: 'other-org' } as any;
+    const version = { id: 9, versionType: 'PUBLISHED', visibility: 'PUBLIC', ownerId: 'template-org', templateId: null };
+    jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(version as any);
+    await expect(query({}, { id: 9 }, context)).resolves.toEqual(version);
+  });
+
+  it('rejects an inaccessible organization version', async () => {
+    const query = (resolvers as any).Query.versionedTemplate;
+    const context = buildContext(logger, null, null);
+    context.token = { id: 4, role: UserRole.RESEARCHER, affiliationId: 'other-org' } as any;
+    jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue({
+      id: 9, versionType: 'DRAFT', visibility: 'ORGANIZATION', ownerId: 'template-org', templateId: 12
+    } as any);
+    jest.spyOn(Template, 'findById').mockResolvedValue(null);
+    await expect(query({}, { id: 9 }, context)).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } });
   });
 });

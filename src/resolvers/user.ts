@@ -4,6 +4,9 @@ import { User, UserRole } from '../models/User.js';
 import { UserEmail } from "../models/UserEmail.js";
 import { Affiliation } from '../models/Affiliation.js';
 import { Plan } from '../models/Plan.js';
+import { Project } from '../models/Project.js';
+import { hasPermissionOnProject } from '../services/projectService.js';
+import { ProjectCollaboratorAccessLevel } from '../models/Collaborator.js';
 import { isAdmin, isAuthorized, isSuperAdmin } from "../services/authService.js";
 import { AuthenticationError, ForbiddenError, InternalServerError, NotFoundError } from "../utils/graphQLErrors.js";
 import { defaultLanguageId } from "../models/Language.js";
@@ -676,7 +679,20 @@ export const resolvers: Resolvers = {
     },
     // Chained resolver to fetch plans associated with the user
     plans: async (parent: User, _, context): Promise<Plan[]> => {
-      return await Plan.findByUserId('Chained User.plans', context, parent.id);
+      const reference = 'Chained User.plans';
+      const plans = await Plan.findByUserId(reference, context, parent.id);
+      const visiblePlans = await Promise.all(plans.map(async (plan) => {
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (!project) return null;
+
+        return await hasPermissionOnProject(
+          context,
+          project,
+          ProjectCollaboratorAccessLevel.COMMENT
+        ) ? plan : null;
+      }));
+
+      return visiblePlans.filter((plan): plan is Plan => plan !== null);
     },
     last_sign_in: (parent: User) => {
       return normaliseDateTime(parent.last_sign_in);

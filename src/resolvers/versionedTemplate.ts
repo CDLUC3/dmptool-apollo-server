@@ -22,6 +22,7 @@ import { prepareObjectForLogs } from "../logger.js";
 import { GraphQLError } from "graphql";
 import { PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
+import { hasPermissionOnTemplate, hasPermissionOnVersionedTemplate } from '../services/templateService.js';
 
 export const resolvers: Resolvers = {
   Query: {
@@ -30,7 +31,10 @@ export const resolvers: Resolvers = {
       const reference = 'versionedTemplate resolver';
       try {
         if (isAuthorized(context.token)) {
-          return await VersionedTemplate.findById(reference, context, id);
+          const versionedTemplate = await VersionedTemplate.findById(reference, context, id);
+          if (!versionedTemplate) throw ForbiddenError();
+          if (await hasPermissionOnVersionedTemplate(context, versionedTemplate)) return versionedTemplate;
+          throw ForbiddenError();
         }
         // Unauthorized!
         throw context?.token ? ForbiddenError() : AuthenticationError();
@@ -227,7 +231,9 @@ export const resolvers: Resolvers = {
     template: async (parent: VersionedTemplate, _, context: MyContext): Promise<Template> => {
       // A published template keeps no link once its editable template is deleted
       if (isNullOrUndefined(parent.templateId)) return null;
-      return await Template.findById('Chained VersionedTemplate.template', context, parent.templateId);
+      const template = await Template.findById('Chained VersionedTemplate.template', context, parent.templateId);
+      if (!template || !await hasPermissionOnTemplate(context, template)) return null;
+      return template;
     },
 
     // Chained resolver to return the Affiliation that owns the Template

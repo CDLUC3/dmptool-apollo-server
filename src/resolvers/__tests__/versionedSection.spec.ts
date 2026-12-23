@@ -9,6 +9,15 @@ mockAppLogger();
 jest.unstable_mockModule('../../context.js', () => ({
   buildContext: jest.fn(),
 }));
+jest.unstable_mockModule('../../services/templateService.js', () => ({
+  hasPermissionOnVersionedTemplate: jest.fn(async () => true),
+  hasPermissionOnTemplate: jest.fn(async () => true),
+}));
+const actualPlanService = await import('../../services/planService.js');
+jest.unstable_mockModule('../../services/planService.js', () => ({
+  ...actualPlanService,
+  getPlanAndCheckAuthorization: jest.fn(async () => ({ plan: { id: 1, versionedTemplateId: 10 }, project: { id: 2 } })),
+}));
 
 // Dynamic imports AFTER all mocks are registered
 const { buildMockContextWithToken } = await import('../../__mocks__/context.js');
@@ -16,6 +25,8 @@ const { logger } = await import('../../logger.js');
 const { resolvers } = await import('../versionedSection.js');
 const { Section } = await import('../../models/Section.js');
 const { Tag } = await import('../../models/Tag.js');
+const { VersionedTemplate } = await import('../../models/VersionedTemplate.js');
+const { Template } = await import('../../models/Template.js');
 
 // The chained resolvers, called directly with the parent they are given
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,9 +61,11 @@ describe('VersionedSection chained resolvers', () => {
 
   it('section looks up the editable section by its id', async () => {
     const section = new Section({ id: 12, name: 'Data types' });
+    jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue({ templateId: 4 } as never);
+    jest.spyOn(Template, 'findById').mockResolvedValue({ id: 4, ownerId: context.token.affiliationId } as never);
     const findById = jest.spyOn(Section, 'findById').mockResolvedValue(section);
 
-    const result = await chained.section({ sectionId: 12 }, {}, context);
+    const result = await chained.section({ sectionId: 12, versionedTemplateId: 7 }, {}, context);
 
     expect(result).toBe(section);
     expect(findById).toHaveBeenCalledWith(expect.any(String), context, 12);

@@ -454,6 +454,10 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Allowlisted sort columns and directions in potential collaborator search SQL.
+- Added project access checks to plan-specific published question and custom section lookups.
+- Restricted versioned template lookups and editable template/section links to callers with template visibility permissions.
+- Restricted chained user plan lists and plan search progress details to plans whose projects the current caller may access.
 - Fixed `fast-xml-parser`, `semver`, and `mysql2` vulnerabilities.
 - Fixed `addAnswer` and `updateAnswer` letting an admin from the plan creator's org save answers when they are not a collaborator on the project and the `plan` query returns `readOnly: true` for them. Both resolvers, and the `plan` query's `readOnly` flag, now use the shared `canCurrentUserEditPlanAnswers` check in `planService.ts` (which replaced `isPlanReadOnlyForCurrentUser`), so only collaborators with `EDIT`, `OWN` or `PRIMARY` access can change a plan's answers [#468]
 - Fixed `process.sh` ordering migrations differently depending on locale

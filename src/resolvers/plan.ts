@@ -1429,6 +1429,13 @@ export const resolvers: Resolvers = {
   PlanSearchResult: {
     versionedSections: async (parent, _, context: MyContext): Promise<PlanSectionProgress[]> => {
       if (parent?.id) {
+        const plan = await Plan.findById('planSearchresult versionedSections resolver', context, parent.id);
+        if (!plan) return [];
+        const project = await Project.findById('planSearchresult versionedSections resolver', context, plan.projectId);
+        if (!project || !await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return [];
+        }
+
         return await PlanSectionProgress.findByPlanId(
           'planSearchresult versionedSections resolver',
           context,

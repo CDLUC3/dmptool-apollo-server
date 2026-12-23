@@ -35,7 +35,6 @@ jest.unstable_mockModule('../../services/authService.js', () => ({
     return token != null && token.id != null && token?.role === 'SUPERADMIN';
   },
 }));
-
 import type { MyContext } from "../../context.js";
 
 type VersionedQuestionCondition = InstanceType<typeof VersionedQuestionCondition>;
@@ -54,10 +53,12 @@ const { Answer } = await import('../../models/Answer.js');
 const { VersionedQuestionCondition } = await import('../../models/VersionedQuestionCondition.js');
 const { VersionedQuestion } = await import('../../models/VersionedQuestion.js');
 const { VersionedTemplate } = await import('../../models/VersionedTemplate.js');
+const { VersionedSection } = await import('../../models/VersionedSection.js');
 const { VersionedTemplateCustomization } = await import('../../models/VersionedTemplateCustomization.js');
 const { VersionedQuestionCustomization } = await import('../../models/VersionedQuestionCustomization.js');
 const { Affiliation } = await import('../../models/Affiliation.js');
 const { Plan } = await import('../../models/Plan.js');
+const { Project } = await import('../../models/Project.js');
 const { Tag } = await import('../../models/Tag.js');
 
 
@@ -85,6 +86,9 @@ async function executeQueryAnon(query: string, variables: any): Promise<any> {
 
 beforeEach(async () => {
   jest.resetAllMocks();
+  jest.spyOn(Plan, 'findById').mockResolvedValue({ id: 1, projectId: 2, versionedTemplateId: 10 } as any);
+  jest.spyOn(Project, 'findById').mockImplementation(async (_ref, _ctx, id) => ({ id, createdById: researcherToken?.id } as any));
+  jest.spyOn(VersionedSection, 'findById').mockResolvedValue({ id: 5, versionedTemplateId: 10 } as any);
 
   testServer = new ApolloServer({ typeDefs, resolvers });
 

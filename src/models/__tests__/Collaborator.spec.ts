@@ -1183,6 +1183,24 @@ describe('ProjectCollaborator', () => {
       expect(result.totalCount).toBe(collaborators.length);
       expect(result.hasNextPage).toBe(false);
     });
+
+    it('allowlists SQL sort fields and directions', async () => {
+      const projects = [new Project({ id: 12 })];
+      jest.spyOn(Project, 'findByAffiliation').mockResolvedValue(projects);
+      localQuery.mockResolvedValueOnce([]);
+      localQuery.mockResolvedValueOnce([{ total: 0 }]);
+
+      await ProjectCollaborator.findPotentialCollaboratorsByTerm('Test', context, 'search', {
+        ...Project.getDefaultPaginationOptions(),
+        sortField: 'u.surName DESC; DROP TABLE users; --',
+        sortDir: 'DESC; DROP TABLE users; --',
+      } as Parameters<typeof ProjectCollaborator.findPotentialCollaboratorsByTerm>[3]);
+
+      const sql = localQuery.mock.calls[0][1];
+      expect(sql).toContain("REPLACE(u.surName, ' ', '_')");
+      expect(sql).toContain('ORDER BY cursorId ASC');
+      expect(sql).not.toContain('DROP TABLE');
+    });
   });
 
 

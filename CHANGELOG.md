@@ -454,6 +454,7 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Allowlisted sort columns and directions in potential collaborator search SQL.
 - Added project access checks to plan-specific published question and custom section lookups.
 - Restricted versioned template lookups and editable template/section links to callers with template visibility permissions.
 - Restricted chained user plan lists and plan search progress details to plans whose projects the current caller may access.

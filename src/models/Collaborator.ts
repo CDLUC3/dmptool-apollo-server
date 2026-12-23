@@ -497,8 +497,15 @@ export class ProjectCollaborator extends Collaborator {
     if (Array.isArray(projects) && projects.length > 0) {
       // Fetch all the collaborators for these projects
       const placeholder = projects.map(() => '?').join(',');
-      const sortField = options?.sortField ?? 'u.surName';
-      const sortDir = options?.sortDir ?? 'ASC';
+      // These values are inserted into SQL identifiers/direction and cannot be bound as values.
+      // Keep them to the same public sort fields advertised in the response.
+      const sortFields: Record<string, string> = {
+        'u.surName': 'u.surName',
+        'u.givenName': 'u.givenName',
+        'ue.email': 'ue.email',
+      };
+      const sortField = sortFields[options?.sortField ?? ''] ?? 'u.surName';
+      const sortDir = options?.sortDir?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
       const cursorId = `CONCAT(LOWER(REPLACE(${sortField}, ' ', '_')), '-', LOWER(u.id))`;
 
       // Base FROM/WHERE clause without cursor filtering (for total count)

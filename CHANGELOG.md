@@ -3,6 +3,7 @@
 ## v0.1.0
 
 ### Added
+- Added production caching for public plan search and version responses, Redis-backed automatic persisted queries, and short-lived Redis caching for public plan version snapshots.
 - Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
 - Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.
 - Added unit tests for plan resolvers

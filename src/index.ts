@@ -40,7 +40,7 @@ const baseLogger: Logger = logger;
 
 const apolloServer = new ApolloServer({
   cache,
-  ...serverConfig(baseLogger, httpServer)
+  ...serverConfig(baseLogger, httpServer, cache)
 });
 
 /**

@@ -287,3 +287,43 @@ describe('updateAnswer', () => {
     expect(resp.body.singleResult.errors[0].extensions.code).toEqual('INTERNAL_SERVER');
   });
 });
+
+describe('answer queries and comment mutations require a collaborator', () => {
+  const operations: [string, string, Record<string, unknown>][] = [
+    ['answers', 'query($projectId: Int!, $planId: Int!, $versionedSectionId: Int!) { answers(projectId: $projectId, planId: $planId, versionedSectionId: $versionedSectionId) { id } }',
+      { projectId: 1, planId: 1, versionedSectionId: 2 }],
+    ['answerByVersionedQuestionId', 'query($projectId: Int!, $planId: Int!, $versionedQuestionId: Int) { answerByVersionedQuestionId(projectId: $projectId, planId: $planId, versionedQuestionId: $versionedQuestionId) { id } }',
+      { projectId: 1, planId: 1, versionedQuestionId: 2 }],
+    ['answer', 'query($projectId: Int!, $answerId: Int!) { answer(projectId: $projectId, answerId: $answerId) { id } }', { projectId: 1, answerId: 1 }],
+    ['addAnswerComment', 'mutation($answerId: Int!, $commentText: String!) { addAnswerComment(answerId: $answerId, commentText: $commentText) { id } }',
+      { answerId: 1, commentText: 'hi' }],
+    ['updateAnswerComment', 'mutation($answerCommentId: Int!, $answerId: Int!, $commentText: String!) { updateAnswerComment(answerCommentId: $answerCommentId, answerId: $answerId, commentText: $commentText) { id } }',
+      { answerCommentId: 1, answerId: 1, commentText: 'hi' }],
+    ['removeAnswerComment', 'mutation($answerCommentId: Int!, $answerId: Int!) { removeAnswerComment(answerCommentId: $answerCommentId, answerId: $answerId) { id } }',
+      { answerCommentId: 1, answerId: 1 }],
+  ];
+
+  it.each(operations)('%s throws UNAUTHENTICATED when there is no token', async (_name, query, variables) => {
+    const resp = await executeQuery(query, variables, null);
+    assert(resp.body.kind === 'single');
+    expect(resp.body.singleResult.errors[0].extensions.code).toEqual('UNAUTHENTICATED');
+  });
+
+  it.each(operations)('%s throws FORBIDDEN for a user with no access to the project', async (_name, query, variables) => {
+    const outsider = await mockToken();
+    outsider.role = UserRole.RESEARCHER;
+    outsider.affiliationId = casual.url;
+    const resp = await executeQuery(query, variables, outsider);
+    assert(resp.body.kind === 'single');
+    expect(resp.body.singleResult.errors[0].extensions.code).toEqual('FORBIDDEN');
+  });
+
+  it('answers returns the answers for a collaborator', async () => {
+    mockFindCollaborator.mockResolvedValue(collaborator(researcherToken, ProjectCollaboratorAccessLevel.COMMENT));
+    jest.spyOn(Answer, 'findByPlanIdAndVersionedSectionId').mockResolvedValue([answer]);
+    const resp = await executeQuery(operations[0][1], { projectId: project.id, planId: plan.id, versionedSectionId: 2 }, researcherToken);
+    assert(resp.body.kind === 'single');
+    expect(resp.body.singleResult.errors).toBeUndefined();
+    expect(resp.body.singleResult.data.answers).toHaveLength(1);
+  });
+});

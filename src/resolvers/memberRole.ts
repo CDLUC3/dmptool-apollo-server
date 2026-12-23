@@ -3,13 +3,9 @@ import { prepareObjectForLogs } from '../logger.js';
 import { Resolvers } from "../types.js";
 import { MemberRole } from "../models/MemberRole.js";
 import { MyContext } from '../context.js';
-import { isSuperAdmin } from '../services/authService.js';
-import {
-  AuthenticationError,
-  ForbiddenError,
-  InternalServerError,
-} from '../utils/graphQLErrors.js';
-import { GraphQLError } from 'graphql';
+import { UserRole } from '../models/User.js';
+import { authenticatedResolver } from '../services/authService.js';
+import { InternalServerError } from '../utils/graphQLErrors.js';
 import { normaliseDateTime } from "../utils/helpers.js";
 
 export const resolvers: Resolvers = {
@@ -50,73 +46,59 @@ export const resolvers: Resolvers = {
 
   Mutation: {
     // add a new MemberRole
-    addMemberRole: async (_, { url, label, displayOrder, description }, context) => {
-      const reference = 'addMemberRole resolver';
-      try {
-        // If the current user is a superAdmin or an Admin and this is their Affiliation
-        if (isSuperAdmin(context.token)) {
-          const sql = 'INSERT INTO memberRoles (url, label, description, displayOrder) VALUES (?, ?, ?)';
-          const resp = await context.dataSources.sqlDataSource.query(context, sql, [url, label, description, displayOrder.toString()]);
-          const created = await MemberRole.findById(reference, context, resp[0].insertId);
+    addMemberRole: authenticatedResolver(
+      'addMemberRole resolver',
+      UserRole.SUPERADMIN,
+      async (_, { url, label, displayOrder, description }, context: MyContext) => {
+        const reference = 'addMemberRole resolver';
+        const sql = 'INSERT INTO memberRoles (uri, label, description, displayOrder, createdById, modifiedById) VALUES (?, ?, ?, ?, ?, ?)';
+        const userId = context.token.id.toString();
+        const resp = await context.dataSources.sqlDataSource.query(
+          context,
+          sql,
+          [url, label, description ?? null, displayOrder.toString(), userId, userId]
+        );
+        const created = await MemberRole.findById(reference, context, resp[0].insertId);
 
-          if (created?.id) {
-            return created;
-          }
-
-          // A null was returned so add a generic error and return it
-          const newRole = new MemberRole({ url, label, description, displayOrder });
-          if (!newRole.errors['general']) {
-            newRole.addError('general', 'Unable to create MemberRole');
-          }
-          return newRole;
+        if (created?.id) {
+          return created;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // A null was returned so add a generic error and return it
+        const newRole = new MemberRole({ url, label, description, displayOrder });
+        if (!newRole.errors['general']) {
+          newRole.addError('general', 'Unable to create MemberRole');
+        }
+        return newRole;
       }
-    },
+    ),
 
     // update an existing MemberRole
-    updateMemberRole: async (_, { id, url, label, displayOrder, description }, context) => {
-      const reference = 'updateMemberRole resolver';
-      try {
-        // If the current user is a superAdmin or an Admin and this is their Affiliation
-        if (isSuperAdmin(context.token)) {
-          const sql = 'UPDATE memberRoles SET url = ?, label = ?, description = ?, displayOrder = ?) WHERE id = ?';
-          await context.dataSources.sqlDataSource.query(context, sql, [url, label, description, displayOrder.toString(), id.toString()]);
-          return await MemberRole.findById(reference, context, id);
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    updateMemberRole: authenticatedResolver(
+      'updateMemberRole resolver',
+      UserRole.SUPERADMIN,
+      async (_, { id, url, label, displayOrder, description }, context: MyContext) => {
+        const sql = 'UPDATE memberRoles SET uri = ?, label = ?, description = ?, displayOrder = ?, modifiedById = ? WHERE id = ?';
+        await context.dataSources.sqlDataSource.query(
+          context,
+          sql,
+          [url, label, description ?? null, displayOrder.toString(), context.token.id.toString(), id.toString()]
+        );
+        return await MemberRole.findById('updateMemberRole resolver', context, id);
       }
-    },
+    ),
 
     // remove a MemberRole
-    removeMemberRole: async (_, { id }, context) => {
-      const reference = 'removeMemberRole resolver';
-      const original = await MemberRole.findById(reference, context, id);
-      try {
-        // If the current user is a superAdmin or an Admin and this is their Affiliation
-        if (isSuperAdmin(context.token)) {
-          const sql = 'DELETE FROM memberRoles WHERE id = ?';
-          await context.dataSources.sqlDataSource.query(context, sql, [id.toString()]);
-          return original;
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    removeMemberRole: authenticatedResolver(
+      'removeMemberRole resolver',
+      UserRole.SUPERADMIN,
+      async (_, { id }, context: MyContext) => {
+        const original = await MemberRole.findById('removeMemberRole resolver', context, id);
+        const sql = 'DELETE FROM memberRoles WHERE id = ?';
+        await context.dataSources.sqlDataSource.query(context, sql, [id.toString()]);
+        return original;
       }
-    },
+    ),
   },
 
   MemberRole: {

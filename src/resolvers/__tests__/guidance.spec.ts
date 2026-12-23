@@ -41,21 +41,6 @@ jest.unstable_mockModule('../../services/projectService.js', () => ({
   hasPermissionOnProject: mockHasPermissionOnProject,
 }));
 
-// authService: only `authenticatedResolver` (the HOF wrapping guidance
-// resolvers with an auth check) is replaced with a pass-through. This has to
-// be registered before resolver.js is imported, since resolver.js applies
-// authenticatedResolver once, at module-load time, to build the wrapped
-// resolver map — resetting/reassigning this mock later has no effect on
-// resolvers that were already wrapped.
-const mockAuthenticatedResolver = jest.fn(
-  (_ref: any, _level: any, resolver: any) => resolver
-);
-const actualAuthService = await import('../../services/authService.js');
-jest.unstable_mockModule('../../services/authService.js', () => ({
-  ...actualAuthService,
-  authenticatedResolver: mockAuthenticatedResolver,
-}));
-
 // ---------------------------------------------------------------------------
 // Everything else is imported for real, after the mocks above are registered.
 // ---------------------------------------------------------------------------
@@ -655,6 +640,51 @@ describe('guidance resolvers', () => {
 
       expect(result.body.singleResult.errors).toBeDefined();
       expect(result.body.singleResult.errors[0].message).toEqual('Forbidden');
+    });
+  });
+  // ============================================================================
+  // Authentication / authorization gates
+  // ============================================================================
+  describe('authentication gates', () => {
+    const cases: [string, string, any, boolean][] = [
+      ['guidanceByGroup', 'query { guidanceByGroup(guidanceGroupId: 10) { id } }', undefined, false],
+      ['guidance', 'query { guidance(guidanceId: 5) { id } }', undefined, false],
+      ['guidanceSourcesForPlan', 'query { guidanceSourcesForPlan(planId: 1) { id } }', undefined, false],
+      [
+        'addGuidance',
+        'mutation { addGuidance(input: { guidanceGroupId: 10, guidanceText: "x", tagId: 2 }) { id } }',
+        undefined,
+        true,
+      ],
+      [
+        'updateGuidance',
+        'mutation { updateGuidance(input: { guidanceId: 5, guidanceText: "x", tagId: 2 }) { id } }',
+        undefined,
+        true,
+      ],
+      ['removeGuidance', 'mutation { removeGuidance(guidanceId: 5) { id } }', undefined, true],
+      ['addPlanGuidance', 'mutation { addPlanGuidance(planId: 1, affiliationId: "a") { id } }', undefined, false],
+      ['removePlanGuidance', 'mutation { removePlanGuidance(planId: 1, affiliationId: "a") { id } }', undefined, false],
+    ];
+
+    it.each(cases)('%s returns Unauthorized without a token', async (_name, op) => {
+      const result = await executeQuery(op, {}, null);
+
+      expect(result.body.singleResult.errors[0].extensions.code).toEqual('UNAUTHENTICATED');
+    });
+
+    it.each(cases.filter(c => c[3]))('%s returns Forbidden for a non-admin', async (_name, op) => {
+      const result = await executeQuery(op, {}, researcherToken);
+
+      expect(result.body.singleResult.errors[0].message).toEqual('Forbidden');
+    });
+
+    it('converts unexpected errors into an Internal Server Error', async () => {
+      jest.spyOn(Guidance, 'findById').mockRejectedValue(new Error('boom'));
+
+      const result = await executeQuery('query { guidance(guidanceId: 5) { id } }', {}, adminToken);
+
+      expect(result.body.singleResult.errors[0].message).toEqual('Something went wrong');
     });
   });
 });

@@ -4,16 +4,14 @@ import {
   ProjectCollaborator,
   ProjectCollaboratorAccessLevel
 } from "../models/Collaborator.js";
-import { User } from '../models/User.js';
+import { User, UserRole } from '../models/User.js';
 import { MyContext } from "../context.js";
 import { Template } from "../models/Template.js";
 import { Project } from "../models/Project.js";
-import { isAdmin, isAuthorized, isSuperAdmin } from "../services/authService.js";
+import { authenticatedResolver, isSuperAdmin } from "../services/authService.js";
 import {
-  AuthenticationError,
   BadRequestError,
   ForbiddenError,
-  InternalServerError,
   NotFoundError
 } from "../utils/graphQLErrors.js";
 import { hasPermissionOnTemplate } from "../services/templateService.js";
@@ -23,8 +21,6 @@ import {
   demoteExistingPrimaryCollaborator,
 } from "../services/collaboratorService.js";
 import { sendProjectCollaborationEmail } from '../services/emailService.js';
-import { prepareObjectForLogs } from "../logger.js";
-import { GraphQLError } from "graphql";
 import { isNullOrUndefined, normaliseDateTime, ORCID_REGEX } from "../utils/helpers.js";
 import { resolveEmail } from '../utils/emailMasking.js';
 import { PaginationOptionsForCursors } from "../types/general.js";
@@ -33,197 +29,191 @@ export const resolvers: Resolvers = {
   Query: {
     // Get all of the Users that belong to another affiliation that can edit the Template
     //     - called from the Template options page
-    templateCollaborators: async (_, { templateId }, context: MyContext): Promise<TemplateCollaborator[]> => {
-      const reference = 'templateCollaborators resolver';
-      try {
-        // if the user is an admin
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
-          if (isNullOrUndefined(template)) {
-            throw NotFoundError();
-          }
-
-          // If the user has permission on the Template
-          if (template && await hasPermissionOnTemplate(context, template)) {
-            const results = await TemplateCollaborator.findByTemplateId(reference, context, templateId);
-            return results;
-          }
+    templateCollaborators: authenticatedResolver(
+      'templateCollaborators resolver',
+      UserRole.ADMIN,
+      async (
+        _: Record<PropertyKey, never>,
+        { templateId }: { templateId: number },
+        context: MyContext
+      ): Promise<TemplateCollaborator[]> => {
+        const reference = 'templateCollaborators resolver';
+        const template = await Template.findById(reference, context, templateId);
+        if (isNullOrUndefined(template)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // If the user has permission on the Template
+        if (await hasPermissionOnTemplate(context, template)) {
+          return await TemplateCollaborator.findByTemplateId(reference, context, templateId);
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
-    projectCollaborators: async (_, { projectId }, context: MyContext): Promise<ProjectCollaborator[]> => {
-      const reference = 'projectCollaborators resolver';
-      try {
+    projectCollaborators: authenticatedResolver(
+      'projectCollaborators resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectId }: { projectId: number },
+        context: MyContext
+      ): Promise<ProjectCollaborator[]> => {
+        const reference = 'projectCollaborators resolver';
         const project = await Project.findById(reference, context, projectId);
         if (isNullOrUndefined(project)) {
           throw NotFoundError();
         }
 
-        // If the user has permission on the Template
-        if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-          const results = await ProjectCollaborator.findByProjectId(reference, context, projectId);
-          return results;
+        // If the user has permission on the Project
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return await ProjectCollaborator.findByProjectId(reference, context, projectId);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
-    findCollaborator: async (_, { term, options }, context: MyContext): Promise<CollaboratorSearchResults> => {
-      const reference = 'findCollaborator resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          if (isNullOrUndefined(term) || term.length < 4) {
-            throw BadRequestError("The search term must be at least 4 characters long");
-          }
-
-          // If the incoming term is an ORCID then search by that
-          if (term.match(ORCID_REGEX)) {
-            const person: CollaboratorSearchResult = await ProjectCollaborator.findPotentialCollaboratorByORCID(
-              reference,
-              context,
-              term
-            );
-
-            return {
-              items: isNullOrUndefined(person) ? [] : [person],
-              limit: options?.limit,
-              totalCount: 1,
-              nextCursor: null,
-              hasNextPage: false,
-            };
-          }
-
-          // If the user is a super admin then search all users
-          if (isSuperAdmin(context.token)) {
-            const userSearchResults = await User.search(
-              reference,
-              context,
-              term,
-              options as PaginationOptionsForCursors
-            );
-
-            // Transform user data to CollaboratorSearchResult format
-            const transformedItems = userSearchResults.items.map(user => ({
-              id: user.id,
-              givenName: user.givenName,
-              surName: user.surName,
-              orcid: user.orcid,
-              affiliationId: user.affiliationId,
-              affiliationName: user['name']
-            }));
-
-            return {
-              ...userSearchResults,
-              items: transformedItems,
-            };
-          } else {
-            // Otherwise search the current user's affiliation and past projects
-            return await ProjectCollaborator.findPotentialCollaboratorsByTerm(
-              reference,
-              context,
-              term,
-              options as PaginationOptionsForCursors
-            );
-          }
+    findCollaborator: authenticatedResolver(
+      'findCollaborator resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { term, options }: { term: string; options?: PaginationOptionsForCursors },
+        context: MyContext
+      ): Promise<CollaboratorSearchResults> => {
+        const reference = 'findCollaborator resolver';
+        if (isNullOrUndefined(term) || term.length < 4) {
+          throw BadRequestError("The search term must be at least 4 characters long");
         }
-        // Unauthorized!
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // If the incoming term is an ORCID then search by that
+        if (term.match(ORCID_REGEX)) {
+          const person: CollaboratorSearchResult = await ProjectCollaborator.findPotentialCollaboratorByORCID(
+            reference,
+            context,
+            term
+          );
+
+          return {
+            items: isNullOrUndefined(person) ? [] : [person],
+            limit: options?.limit,
+            totalCount: 1,
+            nextCursor: null,
+            hasNextPage: false,
+          };
+        }
+
+        // If the user is a super admin then search all users
+        if (isSuperAdmin(context.token)) {
+          const userSearchResults = await User.search(
+            reference,
+            context,
+            term,
+            options as PaginationOptionsForCursors
+          );
+
+          // Transform user data to CollaboratorSearchResult format
+          const transformedItems = userSearchResults.items.map(user => ({
+            id: user.id,
+            givenName: user.givenName,
+            surName: user.surName,
+            orcid: user.orcid,
+            affiliationId: user.affiliationId,
+            affiliationName: user['name']
+          }));
+
+          return {
+            ...userSearchResults,
+            items: transformedItems,
+          };
+        }
+
+        // Otherwise search the current user's affiliation and past projects
+        return await ProjectCollaborator.findPotentialCollaboratorsByTerm(
+          reference,
+          context,
+          term,
+          options as PaginationOptionsForCursors
+        );
       }
-    }
+    ),
   },
 
   Mutation: {
     // Add a collaborator to a Template
     //     - called from the Template options page
-    addTemplateCollaborator: async (_, { templateId, email }, context: MyContext): Promise<TemplateCollaborator> => {
-      const reference = 'addTemplateCollaborator resolver';
-      try {
-        // if the user is an admin
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
-          // The template doesn't exist
-          if (isNullOrUndefined(template)) {
-            throw NotFoundError();
-          }
-
-          // If the user has permission on the Template
-          if (await hasPermissionOnTemplate(context, template)) {
-            const invitedById = context.token?.id;
-            const collaborator = await new TemplateCollaborator({ templateId, email, invitedById });
-            const created = await collaborator.create(context);
-
-            if (created?.id) {
-              return created;
-            }
-
-            // A null was returned so add a generic error and return it
-            if (!collaborator.errors['general']) {
-              collaborator.addError('general', 'Unable to create Collaborator');
-            }
-            return collaborator;
-          }
+    addTemplateCollaborator: authenticatedResolver(
+      'addTemplateCollaborator resolver',
+      UserRole.ADMIN,
+      async (
+        _: Record<PropertyKey, never>,
+        { templateId, email }: { templateId: number; email: string },
+        context: MyContext
+      ): Promise<TemplateCollaborator> => {
+        const reference = 'addTemplateCollaborator resolver';
+        const template = await Template.findById(reference, context, templateId);
+        // The template doesn't exist
+        if (isNullOrUndefined(template)) {
+          throw NotFoundError();
         }
-        // Unauthorized! or Forbidden
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // If the user has permission on the Template
+        if (await hasPermissionOnTemplate(context, template)) {
+          const invitedById = context.token?.id;
+          const collaborator = await new TemplateCollaborator({ templateId, email, invitedById });
+          const created = await collaborator.create(context);
+
+          if (created?.id) {
+            return created;
+          }
+
+          // A null was returned so add a generic error and return it
+          if (!collaborator.errors['general']) {
+            collaborator.addError('general', 'Unable to create Collaborator');
+          }
+          return collaborator;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // Remove a TemplateCollaborator from a Template
     //     - called from the Template options page
-    removeTemplateCollaborator: async (_, { templateId, email }, context: MyContext): Promise<TemplateCollaborator> => {
-      const reference = 'removeTemplateCollaborator resolver';
-      try {
-        // if the user is an admin
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
-          if (isNullOrUndefined(template)) {
-            throw NotFoundError();
-          }
+    removeTemplateCollaborator: authenticatedResolver(
+      'removeTemplateCollaborator resolver',
+      UserRole.ADMIN,
+      async (
+        _: Record<PropertyKey, never>,
+        { templateId, email }: { templateId: number; email: string },
+        context: MyContext
+      ): Promise<TemplateCollaborator> => {
+        const reference = 'removeTemplateCollaborator resolver';
+        const template = await Template.findById(reference, context, templateId);
+        if (isNullOrUndefined(template)) {
+          throw NotFoundError();
+        }
 
-          // If the user has permission on the Template
-          if (template && await hasPermissionOnTemplate(context, template)) {
-            const collaborator = await TemplateCollaborator.findByTemplateIdAndEmail(reference, context, templateId, email);
-            if (collaborator) {
-              return await collaborator.delete(context);
-            }
+        // If the user has permission on the Template
+        if (await hasPermissionOnTemplate(context, template)) {
+          const collaborator = await TemplateCollaborator.findByTemplateIdAndEmail(reference, context, templateId, email);
+          if (collaborator) {
+            return await collaborator.delete(context);
           }
         }
-        // Unauthorized! or Forbidden
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
-    // Add a collaborator to a Project
-    addProjectCollaborator: async (_, { projectId, email, accessLevel }, context: MyContext): Promise<ProjectCollaborator> => {
-      const reference = 'addProjectCollaborator resolver';
-      try {
+    ),
 
+    // Add a collaborator to a Project
+    addProjectCollaborator: authenticatedResolver(
+      'addProjectCollaborator resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectId, email, accessLevel }: { projectId: number; email: string; accessLevel: ProjectCollaboratorAccessLevel },
+        context: MyContext
+      ): Promise<ProjectCollaborator> => {
+        const reference = 'addProjectCollaborator resolver';
         const project = await Project.findById(reference, context, projectId);
 
         // The project doesn't exist
@@ -246,22 +236,21 @@ export const resolvers: Resolvers = {
             projectCollaborator.addError('general', 'Unable to create Project collaborator');
           }
           return projectCollaborator;
-
         }
-        // Unauthorized! or Forbidden
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
-    // Update a collaborator on a Project
-    updateProjectCollaborator: async (_, { projectCollaboratorId, accessLevel }, context: MyContext): Promise<ProjectCollaborator> => {
-      const reference = 'updateProjectCollaborator resolver';
+    ),
 
-      try {
+    // Update a collaborator on a Project
+    updateProjectCollaborator: authenticatedResolver(
+      'updateProjectCollaborator resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectCollaboratorId, accessLevel }: { projectCollaboratorId: number; accessLevel: ProjectCollaboratorAccessLevel },
+        context: MyContext
+      ): Promise<ProjectCollaborator> => {
+        const reference = 'updateProjectCollaborator resolver';
         const projectCollaborator = await ProjectCollaborator.findById(reference, context, projectCollaboratorId);
 
         // The projectCollaborator doesn't exist
@@ -277,7 +266,7 @@ export const resolvers: Resolvers = {
           context,
           project.id,
           projectCollaborator.accessLevel,
-          accessLevel as ProjectCollaboratorAccessLevel
+          accessLevel
         );
 
         // If the user has permission on the Project
@@ -304,21 +293,20 @@ export const resolvers: Resolvers = {
           }
           return projectCollaborator;
         }
-
-        // Unauthorized! or Forbidden
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
-    // Remove a ProjectCollaborator from a Project
-    removeProjectCollaborator: async (_, { projectCollaboratorId }, context: MyContext): Promise<ProjectCollaborator> => {
-      const reference = 'removeProjectCollaborator resolver';
-      try {
+    ),
 
+    // Remove a ProjectCollaborator from a Project
+    removeProjectCollaborator: authenticatedResolver(
+      'removeProjectCollaborator resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectCollaboratorId }: { projectCollaboratorId: number },
+        context: MyContext
+      ): Promise<ProjectCollaborator> => {
+        const reference = 'removeProjectCollaborator resolver';
         const projectCollaborator = await ProjectCollaborator.findById(reference, context, projectCollaboratorId);
 
         // The projectCollaborator doesn't exist
@@ -340,21 +328,20 @@ export const resolvers: Resolvers = {
           }
           return await projectCollaborator.delete(context);
         }
-
-        // Unauthorized! or Forbidden
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
-    // Resend invite to collaborator
-    resendInviteToProjectCollaborator: async (_, { projectCollaboratorId }, context: MyContext): Promise<ProjectCollaborator> => {
-      const reference = 'resendInviteToProjectCollaborator resolver';
+    ),
 
-      try {
+    // Resend invite to collaborator
+    resendInviteToProjectCollaborator: authenticatedResolver(
+      'resendInviteToProjectCollaborator resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectCollaboratorId }: { projectCollaboratorId: number },
+        context: MyContext
+      ): Promise<ProjectCollaborator> => {
+        const reference = 'resendInviteToProjectCollaborator resolver';
         const projectCollaborator = await ProjectCollaborator.findById(reference, context, projectCollaboratorId);
 
         // The projectCollaborator doesn't exist
@@ -374,16 +361,9 @@ export const resolvers: Resolvers = {
 
           return projectCollaborator;
         }
-
-        // Unauthorized! or Forbidden
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
   },
 
   CollaboratorSearchResult: {

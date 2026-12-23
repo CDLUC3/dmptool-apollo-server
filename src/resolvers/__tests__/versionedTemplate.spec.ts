@@ -31,7 +31,11 @@ const { typeDefs } = await import("../../schema.js");
 const { resolvers } = await import("../../resolver.js");
 const { logger } = await import("../../logger.js");
 const { buildContext, mockToken } = await import("../../__mocks__/context.js");
-const { FunderTemplateSearchResult } = await import("../../models/VersionedTemplate.js");
+const {
+  FunderTemplateSearchResult,
+  VersionedTemplate,
+  VersionedTemplateSearchResult
+} = await import("../../models/VersionedTemplate.js");
 const { TemplateLinkType } = await import("../../models/TemplateLink.js");
 const { VersionedTemplateLink } = await import("../../models/VersionedTemplateLink.js");
 const { UserRole } = await import("../../models/User.js");
@@ -230,5 +234,56 @@ describe('VersionedTemplate chained resolvers', () => {
 
     expect(result).toBe(template);
     expect(findById).toHaveBeenCalledWith(expect.any(String), context, 12);
+  });
+});
+
+describe('authenticated versionedTemplate queries', () => {
+  const adminOnly = [
+    ['templateVersions', 'query { templateVersions(templateId: 1) { id } }'],
+    ['myVersionedTemplates', 'query { myVersionedTemplates { id } }'],
+    ['customizableTemplates', 'query { customizableTemplates { totalCount } }'],
+  ];
+  const researcher = [
+    ['versionedTemplate', 'query { versionedTemplate(id: 1) { id } }'],
+    ['publishedTemplates', 'query { publishedTemplates { totalCount } }'],
+    ['publishedTemplatesMetaData', 'query { publishedTemplatesMetaData { hasBestPracticeTemplates } }'],
+  ];
+
+  it.each([...adminOnly, ...researcher])('%s throws UNAUTHENTICATED without a token', async (_name, query) => {
+    const result = await executeQuery(query, {}, null);
+    expect(result.errors[0].extensions.code).toEqual('UNAUTHENTICATED');
+  });
+
+  it.each(adminOnly)('%s throws FORBIDDEN for a researcher', async (_name, query) => {
+    const token = await mockToken();
+    token.role = UserRole.RESEARCHER;
+    const result = await executeQuery(query, {}, token);
+    expect(result.errors[0].extensions.code).toEqual('FORBIDDEN');
+  });
+
+  it('versionedTemplate returns the template for a researcher', async () => {
+    const token = await mockToken();
+    token.role = UserRole.RESEARCHER;
+    jest.spyOn(VersionedTemplate, 'findById').mockResolvedValue(new VersionedTemplate({ id: 1, name: 'x' }));
+    const result = await executeQuery(researcher[0][1], {}, token);
+    expect(result.errors).toBeUndefined();
+    expect(result.data.versionedTemplate.id).toEqual(1);
+  });
+
+  it('myVersionedTemplates searches by the admin\'s affiliation', async () => {
+    const token = await mockToken();
+    token.role = UserRole.ADMIN;
+    const spy = jest.spyOn(VersionedTemplateSearchResult, 'findByAffiliationId').mockResolvedValue([]);
+    const result = await executeQuery(adminOnly[1][1], {}, token);
+    expect(result.errors).toBeUndefined();
+    expect(spy).toHaveBeenCalledWith('myVersionedTemplates resolver', expect.anything(), token.affiliationId);
+  });
+
+  it('returns INTERNAL_SERVER when an unexpected error occurs', async () => {
+    const token = await mockToken();
+    token.role = UserRole.RESEARCHER;
+    jest.spyOn(VersionedTemplate, 'findById').mockRejectedValue(new Error('DB down'));
+    const result = await executeQuery(researcher[0][1], {}, token);
+    expect(result.errors[0].extensions.code).toEqual('INTERNAL_SERVER');
   });
 });

@@ -19,13 +19,11 @@ import {
   isSuperAdmin
 } from "../services/authService.js";
 import {
-  AuthenticationError,
   ForbiddenError,
   InternalServerError,
   NotFoundError
 } from "../utils/graphQLErrors.js";
 import { prepareObjectForLogs } from "../logger.js";
-import { GraphQLError } from "graphql";
 import {
   PaginationOptionsForCursors,
   PaginationOptionsForOffsets,
@@ -182,69 +180,62 @@ export const resolvers: Resolvers = {
         context: MyContext
       ): Promise<Affiliation> => {
         const reference = 'addAffiliation resolver';
-        try {
-          const affiliation = new Affiliation(input);
+        const affiliation = new Affiliation(input);
 
-          const superAdmin = isSuperAdmin(context.token);
+        const superAdmin = isSuperAdmin(context.token);
 
-          // Set the URI to the rorId if the user is a super admin and they provided one
-          if (superAdmin && input.rorId) {
-            const usedRor: Affiliation = await Affiliation.findByURI(reference, context, input.rorId);
-            if (usedRor) {
-              affiliation.addError('rorId', 'This ROR id is already in use by another affiliation.');
-            }
-
-            affiliation.uri = input.rorId;
+        // Set the URI to the rorId if the user is a super admin and they provided one
+        if (superAdmin && input.rorId) {
+          const usedRor: Affiliation = await Affiliation.findByURI(reference, context, input.rorId);
+          if (usedRor) {
+            affiliation.addError('rorId', 'This ROR id is already in use by another affiliation.');
           }
 
-          // Only SuperAdmins are allowed to set these properties
-          if (!superAdmin) {
-            affiliation.name = input.displayName;
-            affiliation.managed = false;
-            affiliation.active = true;
-            affiliation.types = null;
-            affiliation.fundrefId = null;
-            affiliation.ssoEntityId = null;
-            // @ts-expect-error transient input-only field used by resolver logic
-            affiliation.ssoEmailDomains = [];
-          }
-
-          if (!affiliation.hasErrors()) {
-            const created = await affiliation.create(context);
-
-            if (created?.id) {
-              // If the creation was successful reconcile any AffiliationLinks
-              const links: AffiliationLink[] = input.subHeaderLinks.map((shl: AffiliationLinkInput): AffiliationLink => {
-                return new AffiliationLink(shl);
-              })
-              await reconcileAffiliationLinks(context, reference, created, links);
-
-              // If the user is a superAdmin, also reconcile any AffiliationEmailDomains
-              if (superAdmin) {
-                const domains: AffiliationEmailDomain[] = input.ssoEmailDomains.map((ed: string): AffiliationEmailDomain => {
-                  return new AffiliationEmailDomain({
-                    affiliationId: created.uri,
-                    emailDomain: ed
-                  });
-                })
-                await reconcileAffiliationEmailDomains(context, reference, created, domains);
-              }
-
-              return created;
-            }
-          }
-
-          // A null was returned so add a generic error and return it
-          if (!affiliation.errors['general']) {
-            affiliation.addError('general', 'Unable to create Affiliation');
-          }
-          return affiliation;
-        } catch (err) {
-          if (err instanceof GraphQLError) throw err;
-
-          context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-          throw InternalServerError();
+          affiliation.uri = input.rorId;
         }
+
+        // Only SuperAdmins are allowed to set these properties
+        if (!superAdmin) {
+          affiliation.name = input.displayName;
+          affiliation.managed = false;
+          affiliation.active = true;
+          affiliation.types = null;
+          affiliation.fundrefId = null;
+          affiliation.ssoEntityId = null;
+          // @ts-expect-error transient input-only field used by resolver logic
+          affiliation.ssoEmailDomains = [];
+        }
+
+        if (!affiliation.hasErrors()) {
+          const created = await affiliation.create(context);
+
+          if (created?.id) {
+            // If the creation was successful reconcile any AffiliationLinks
+            const links: AffiliationLink[] = input.subHeaderLinks.map((shl: AffiliationLinkInput): AffiliationLink => {
+              return new AffiliationLink(shl);
+            })
+            await reconcileAffiliationLinks(context, reference, created, links);
+
+            // If the user is a superAdmin, also reconcile any AffiliationEmailDomains
+            if (superAdmin) {
+              const domains: AffiliationEmailDomain[] = input.ssoEmailDomains.map((ed: string): AffiliationEmailDomain => {
+                return new AffiliationEmailDomain({
+                  affiliationId: created.uri,
+                  emailDomain: ed
+                });
+              })
+              await reconcileAffiliationEmailDomains(context, reference, created, domains);
+            }
+
+            return created;
+          }
+        }
+
+        // A null was returned so add a generic error and return it
+        if (!affiliation.errors['general']) {
+          affiliation.addError('general', 'Unable to create Affiliation');
+        }
+        return affiliation;
       }),
 
     /**
@@ -269,85 +260,78 @@ export const resolvers: Resolvers = {
         context: MyContext
       ): Promise<Affiliation> => {
         const reference = 'updateAffiliation resolver';
-        try {
-          const existing: Affiliation = input.id ? await Affiliation.findById(reference, context, input.id) : null;
-          // If the record doesn't exist
-          if (!existing) {
-            throw NotFoundError();
-          }
-
-          // If the current user is a superAdmin or an Admin and this is their Affiliation
-          const superAdmin: boolean = isSuperAdmin(context.token);
-
-          // Set the URI to the rorId if the user is a super admin and they provided one
-          if (superAdmin && input.rorId !== existing.uri) {
-            // TODO: Consider how to handle URI changes (would need to cascade this change across dependencies)
-            //       The best bet may be to create new and then merge into the new one
-            existing.addError('rorId', 'Modifying the ROR id is not supported at this time.');
-          }
-
-          if (superAdmin || (isAdmin(context.token) && context.token.affiliationId === existing.uri)) {
-            const affiliation = new Affiliation(input);
-
-            // Since we pass around the URI for affiliations instead of the id we need to set it here
-            if (!affiliation.id) {
-              affiliation.id = existing.id;
-            }
-
-            // Only SuperAdmins are allowed to set these properties
-            if (!superAdmin) {
-              affiliation.name = existing.name;
-              affiliation.managed = existing.managed;
-              affiliation.active = existing.active;
-              affiliation.types = existing.types;
-              affiliation.ssoEntityId = existing.ssoEntityId;
-              // @ts-expect-error transient input-only field used by resolver logic
-              affiliation.ssoEmailDomains = existing.ssoEmailDomains;
-            }
-
-            // Remove the logo if the current record has a logo defined but the
-            // incoming one does not match (either removing or replacing it)
-            if (existing.logoName && existing.logoName !== affiliation.logoName) {
-              const removedLogo: boolean = await deleteAffiliationLogoFile(context.logger, existing.logoName);
-              if (!removedLogo) {
-                // If the removal of the logo failed, log it so we can clean up
-                // manually later but continue on with the rest of the update
-                context.logger.fatal({ affiliationId: affiliation.uri }, 'Orphaned affiliation logo file!');
-              }
-            }
-
-            const updated: Affiliation = await affiliation.update(context);
-            if (updated && !updated.hasErrors()) {
-              if (input.subHeaderLinks) {
-                // If the update was successful reconcile any AffiliationLinks
-                const links: AffiliationLink[] = input.subHeaderLinks.map((shl: AffiliationLinkInput): AffiliationLink => {
-                  return new AffiliationLink(shl);
-                })
-                await reconcileAffiliationLinks(context, reference, updated, links);
-              }
-              // If the user is a superAdmin, also reconcile any AffiliationEmailDomains
-              if (superAdmin) {
-                if (input.ssoEmailDomains) {
-                  const domains: AffiliationEmailDomain[] = input.ssoEmailDomains.map((ed: string): AffiliationEmailDomain => {
-                    return new AffiliationEmailDomain({
-                      affiliationId: updated.uri,
-                      emailDomain: ed
-                    });
-                  })
-                  await reconcileAffiliationEmailDomains(context, reference, updated, domains);
-                }
-              }
-            }
-
-            return updated;
-          }
-          throw context?.token ? ForbiddenError() : AuthenticationError();
-        } catch (err) {
-          if (err instanceof GraphQLError) throw err;
-
-          context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-          throw InternalServerError();
+        const existing: Affiliation = input.id ? await Affiliation.findById(reference, context, input.id) : null;
+        // If the record doesn't exist
+        if (!existing) {
+          throw NotFoundError();
         }
+
+        // If the current user is a superAdmin or an Admin and this is their Affiliation
+        const superAdmin: boolean = isSuperAdmin(context.token);
+
+        // Set the URI to the rorId if the user is a super admin and they provided one
+        if (superAdmin && input.rorId !== existing.uri) {
+          // TODO: Consider how to handle URI changes (would need to cascade this change across dependencies)
+          //       The best bet may be to create new and then merge into the new one
+          existing.addError('rorId', 'Modifying the ROR id is not supported at this time.');
+        }
+
+        if (superAdmin || (isAdmin(context.token) && context.token.affiliationId === existing.uri)) {
+          const affiliation = new Affiliation(input);
+
+          // Since we pass around the URI for affiliations instead of the id we need to set it here
+          if (!affiliation.id) {
+            affiliation.id = existing.id;
+          }
+
+          // Only SuperAdmins are allowed to set these properties
+          if (!superAdmin) {
+            affiliation.name = existing.name;
+            affiliation.managed = existing.managed;
+            affiliation.active = existing.active;
+            affiliation.types = existing.types;
+            affiliation.ssoEntityId = existing.ssoEntityId;
+            // @ts-expect-error transient input-only field used by resolver logic
+            affiliation.ssoEmailDomains = existing.ssoEmailDomains;
+          }
+
+          // Remove the logo if the current record has a logo defined but the
+          // incoming one does not match (either removing or replacing it)
+          if (existing.logoName && existing.logoName !== affiliation.logoName) {
+            const removedLogo: boolean = await deleteAffiliationLogoFile(context.logger, existing.logoName);
+            if (!removedLogo) {
+              // If the removal of the logo failed, log it so we can clean up
+              // manually later but continue on with the rest of the update
+              context.logger.fatal({ affiliationId: affiliation.uri }, 'Orphaned affiliation logo file!');
+            }
+          }
+
+          const updated: Affiliation = await affiliation.update(context);
+          if (updated && !updated.hasErrors()) {
+            if (input.subHeaderLinks) {
+              // If the update was successful reconcile any AffiliationLinks
+              const links: AffiliationLink[] = input.subHeaderLinks.map((shl: AffiliationLinkInput): AffiliationLink => {
+                return new AffiliationLink(shl);
+              })
+              await reconcileAffiliationLinks(context, reference, updated, links);
+            }
+            // If the user is a superAdmin, also reconcile any AffiliationEmailDomains
+            if (superAdmin) {
+              if (input.ssoEmailDomains) {
+                const domains: AffiliationEmailDomain[] = input.ssoEmailDomains.map((ed: string): AffiliationEmailDomain => {
+                  return new AffiliationEmailDomain({
+                    affiliationId: updated.uri,
+                    emailDomain: ed
+                  });
+                })
+                await reconcileAffiliationEmailDomains(context, reference, updated, domains);
+              }
+            }
+          }
+
+          return updated;
+        }
+        throw ForbiddenError();
       }),
 
     /**
@@ -465,14 +449,12 @@ export const resolvers: Resolvers = {
         return [];
       }
     },
-    guidanceGroups: async (parent: ResolversParentTypes['Affiliation'], _, context: MyContext): Promise<GuidanceGroup[]> => {
-      const reference = 'Affiliation.guidanceGroups resolver';
-      try {
-        // Require authentication
-        const requester = context?.token;
-        if (!requester) {
-          throw AuthenticationError();
-        }
+    guidanceGroups: authenticatedResolver(
+      'Affiliation.guidanceGroups resolver',
+      UserRole.RESEARCHER,
+      async (parent: ResolversParentTypes['Affiliation'], _, context: MyContext): Promise<GuidanceGroup[]> => {
+        const reference = 'Affiliation.guidanceGroups resolver';
+        const requester = context.token;
 
         // Fetch all guidance groups for the affiliation
         const groups = await GuidanceGroup.findByAffiliationId(reference, context, parent.uri);
@@ -487,8 +469,7 @@ export const resolvers: Resolvers = {
         }
 
         // Non-admin users or non-admins for group's affiliation: filter to published only
-        // src/resolvers/affiliation.ts (replace the filter body)
-        const publishedOnly = groups.filter(g => {
+        return groups.filter(g => {
           const record = g as unknown as Record<string, unknown>;
           const latestPublishedDate = typeof record['latestPublishedDate'] === 'string'
             ? (record['latestPublishedDate'] as string)
@@ -498,14 +479,8 @@ export const resolvers: Resolvers = {
             : undefined;
           return Boolean(latestPublishedDate || publishedFlag);
         }) as GuidanceGroup[];
-
-
-        return publishedOnly;
-      } catch (err) {
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
       }
-    },
+    ),
     created: (parent: ResolversParentTypes['Affiliation']) => {
       return normaliseDateTime(parent.created ?? null);
     },

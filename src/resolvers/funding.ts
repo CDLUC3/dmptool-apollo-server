@@ -4,10 +4,10 @@ import { Affiliation } from '../models/Affiliation.js';
 import { Project } from '../models/Project.js';
 import { PlanFunding, ProjectFunding } from "../models/Funding.js";
 import { MyContext } from '../context.js';
-import { isAuthorized } from '../services/authService.js';
-import { AuthenticationError, ForbiddenError, InternalServerError, NotFoundError } from '../utils/graphQLErrors.js';
+import { UserRole } from '../models/User.js';
+import { authenticatedResolver } from '../services/authService.js';
+import { ForbiddenError, InternalServerError, NotFoundError } from '../utils/graphQLErrors.js';
 import { hasPermissionOnProject, isProjectReadOnlyForCurrentUser } from '../services/projectService.js';
-import { GraphQLError } from 'graphql';
 import { Plan } from '../models/Plan.js';
 import { ProjectCollaboratorAccessLevel } from "../models/Collaborator.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
@@ -16,271 +16,233 @@ import { handleAsyncUpdates } from "../services/planService.js";
 export const resolvers: Resolvers = {
   Query: {
     // return all of the fundings for the project
-    projectFundings: async (_, { projectId }, context: MyContext): Promise<ProjectFunding[]> => {
-      const reference = 'projectFundings resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const project = await Project.findById(reference, context, projectId);
+    projectFundings: authenticatedResolver(
+      'projectFundings resolver',
+      UserRole.RESEARCHER,
+      async (_, { projectId }, context: MyContext): Promise<ProjectFunding[]> => {
+        const reference = 'projectFundings resolver';
+        const project = await Project.findById(reference, context, projectId);
 
-          if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            return await ProjectFunding.findByProjectId(reference, context, projectId);
-          }
+        if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return await ProjectFunding.findByProjectId(reference, context, projectId);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // return a single project funding
-    projectFunding: async (_, { projectFundingId }, context: MyContext): Promise<ProjectFunding> => {
-      const reference = 'projectFunding resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const projectFunding = await ProjectFunding.findById(reference, context, projectFundingId);
-          if (isNullOrUndefined(projectFunding)) {
-            throw NotFoundError();
-          }
-
-          const project = await Project.findById(reference, context, projectFunding.projectId);
-          if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            return projectFunding;
-          }
+    projectFunding: authenticatedResolver(
+      'projectFunding resolver',
+      UserRole.RESEARCHER,
+      async (_, { projectFundingId }, context: MyContext): Promise<ProjectFunding> => {
+        const reference = 'projectFunding resolver';
+        const projectFunding = await ProjectFunding.findById(reference, context, projectFundingId);
+        if (isNullOrUndefined(projectFunding)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
-      }
-    },
-
-    planFundings: async (_, { planId }, context: MyContext): Promise<PlanFunding[]> => {
-      const reference = 'planFundings resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (isNullOrUndefined(plan)) {
-            throw NotFoundError();
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (plan && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            return await PlanFunding.findByPlanId(reference, context, plan.id);
-          }
+        const project = await Project.findById(reference, context, projectFunding.projectId);
+        if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return projectFunding;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
+
+    planFundings: authenticatedResolver(
+      'planFundings resolver',
+      UserRole.RESEARCHER,
+      async (_, { planId }, context: MyContext): Promise<PlanFunding[]> => {
+        const reference = 'planFundings resolver';
+        const plan = await Plan.findById(reference, context, planId);
+        if (isNullOrUndefined(plan)) {
+          throw NotFoundError();
+        }
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (plan && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return await PlanFunding.findByPlanId(reference, context, plan.id);
+        }
+        throw ForbiddenError();
+      }
+    ),
   },
 
   Mutation: {
     // add a new project funding
-    addProjectFunding: async (_, { input }, context: MyContext) => {
-      const reference = 'addProjectFunding resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const project = await Project.findById(reference, context, input.projectId);
-          if (isNullOrUndefined(project)) {
-            throw NotFoundError();
-          }
-
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.EDIT)) {
-            const newFunding = new ProjectFunding(input);
-            const created = await newFunding.create(context, project.id);
-
-            if (created?.id) {
-              return created;
-            }
-
-            // A null was returned so add a generic error and return it
-            if (!newFunding.errors['general']) {
-              newFunding.addError('general', 'Unable to create funding');
-            }
-            return newFunding;
-          }
+    addProjectFunding: authenticatedResolver(
+      'addProjectFunding resolver',
+      UserRole.RESEARCHER,
+      async (_, { input }, context: MyContext) => {
+        const reference = 'addProjectFunding resolver';
+        const project = await Project.findById(reference, context, input.projectId);
+        if (isNullOrUndefined(project)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.EDIT)) {
+          const newFunding = new ProjectFunding(input);
+          const created = await newFunding.create(context, project.id);
+
+          if (created?.id) {
+            return created;
+          }
+
+          // A null was returned so add a generic error and return it
+          if (!newFunding.errors['general']) {
+            newFunding.addError('general', 'Unable to create funding');
+          }
+          return newFunding;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // update an existing project funding
-    updateProjectFunding: async (_, { input }, context) => {
-      const reference = 'updateProjectFunding resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const funding = await ProjectFunding.findById(reference, context, input.projectFundingId);
-          if (isNullOrUndefined(funding)) {
-            throw NotFoundError();
-          }
-
-          // Only allow the owner of the project to edit it
-          const project = await Project.findById(reference, context, funding.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.EDIT)) {
-            const toUpdate = new ProjectFunding(input);
-            toUpdate.projectId = funding?.projectId;
-            toUpdate.id = funding?.id;
-            toUpdate.affiliationId = funding.affiliationId;
-
-            const updated = await toUpdate.update(context);
-            if (updated && !updated.hasErrors()) {
-              const plans = await Plan.findByProjectId(reference, context, funding.projectId);
-              for (const plan of plans) {
-                // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-                await handleAsyncUpdates(reference, context, plan, project);
-              }
-            }
-            return updated;
-          }
+    updateProjectFunding: authenticatedResolver(
+      'updateProjectFunding resolver',
+      UserRole.RESEARCHER,
+      async (_, { input }, context: MyContext) => {
+        const reference = 'updateProjectFunding resolver';
+        const funding = await ProjectFunding.findById(reference, context, input.projectFundingId);
+        if (isNullOrUndefined(funding)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // Only allow the owner of the project to edit it
+        const project = await Project.findById(reference, context, funding.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.EDIT)) {
+          const toUpdate = new ProjectFunding(input);
+          toUpdate.projectId = funding?.projectId;
+          toUpdate.id = funding?.id;
+          toUpdate.affiliationId = funding.affiliationId;
+
+          const updated = await toUpdate.update(context);
+          if (updated && !updated.hasErrors()) {
+            const plans = await Plan.findByProjectId(reference, context, funding.projectId);
+            for (const plan of plans) {
+              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+              await handleAsyncUpdates(reference, context, plan, project);
+            }
+          }
+          return updated;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // delete an existing project funding
-    removeProjectFunding: async (_, { projectFundingId }, context) => {
-      const reference = 'removeProjectFunding resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const funding = await ProjectFunding.findById(reference, context, projectFundingId);
-          if (isNullOrUndefined(funding)) {
-            throw NotFoundError();
-          }
-
-          // Only allow the owner of the project to delete it
-          const project = await Project.findById(reference, context, funding.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.EDIT)) {
-
-            const plans = await Plan.findByProjectId(reference, context, funding.projectId);
-
-            // Delete the planFundings record(s) for this projectFundingId first, or the
-            // FK constraint (planfundings_ibfk_4) will block deleting the projectFunding below
-            for (const plan of plans) {
-              const planFunding = await PlanFunding.findByPlanAndProjectFundingId(reference, context, plan.id, projectFundingId);
-              if (planFunding) {
-                const wasRemoved = await planFunding.delete(context);
-                if (!wasRemoved || wasRemoved.hasErrors()) {
-                  context.logger.error(
-                    prepareObjectForLogs({ projectFundingId, planId: plan.id }),
-                    `Failed to remove PlanFunding before deleting ProjectFunding in ${reference}`
-                  );
-                  throw InternalServerError();
-                }
-              }
-            }
-
-            const removed = await funding.delete(context);
-            if (removed && !removed.hasErrors()) {
-              for (const plan of plans) {
-                // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-                await handleAsyncUpdates(reference, context, plan, project);
-              }
-            }
-            return removed;
-          }
+    removeProjectFunding: authenticatedResolver(
+      'removeProjectFunding resolver',
+      UserRole.RESEARCHER,
+      async (_, { projectFundingId }, context: MyContext) => {
+        const reference = 'removeProjectFunding resolver';
+        const funding = await ProjectFunding.findById(reference, context, projectFundingId);
+        if (isNullOrUndefined(funding)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // Only allow the owner of the project to delete it
+        const project = await Project.findById(reference, context, funding.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.EDIT)) {
+
+          const plans = await Plan.findByProjectId(reference, context, funding.projectId);
+
+          // Delete the planFundings record(s) for this projectFundingId first, or the
+          // FK constraint (planfundings_ibfk_4) will block deleting the projectFunding below
+          for (const plan of plans) {
+            const planFunding = await PlanFunding.findByPlanAndProjectFundingId(reference, context, plan.id, projectFundingId);
+            if (planFunding) {
+              const wasRemoved = await planFunding.delete(context);
+              if (!wasRemoved || wasRemoved.hasErrors()) {
+                context.logger.error(
+                  prepareObjectForLogs({ projectFundingId, planId: plan.id }),
+                  `Failed to remove PlanFunding before deleting ProjectFunding in ${reference}`
+                );
+                throw InternalServerError();
+              }
+            }
+          }
+
+          const removed = await funding.delete(context);
+          if (removed && !removed.hasErrors()) {
+            for (const plan of plans) {
+              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+              await handleAsyncUpdates(reference, context, plan, project);
+            }
+          }
+          return removed;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // add new plan fundings
-    addPlanFunding: async (_, { planId, projectFundingIds }, context: MyContext): Promise<Plan> => {
-      const reference = 'addPlanFunding mutator';
-
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (isNullOrUndefined(plan)) {
-            throw NotFoundError();
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-
-            // Fetch all of the current Funders associated with this Plan
-            const fundings = await PlanFunding.findByPlanId(reference, context, plan.id);
-            const currentPlanFundingids = fundings ? fundings.map((d) => d.projectFundingId) : [];
-            // Use the helper function to determine which funders to add
-            const {
-              idsToBeSaved
-            } = PlanFunding.reconcileAssociationIds(
-              currentPlanFundingids,
-              projectFundingIds
-            );
-
-            const failedFundings = [];
-
-            // Add new records for projectFundingIds that are not already in planFundings table
-            for (const id of idsToBeSaved) {
-              const funding = new PlanFunding({ planId, projectFundingId: id });
-              const wasAdded = await funding.create(context);
-              if (!wasAdded) {
-                // Get errors from the failed object creation
-                failedFundings.push(`Unable to add projectFundingId: ${id}`);
-                context.logger.error(
-                  prepareObjectForLogs({ planId, projectFundingId: id }),
-                  `Failed to add PlanFunding in ${reference}`
-                );
-              }
-            }
-
-            // Get plan with new fundings
-            const returnedPlan = await Plan.findById(reference, context, plan.id);
-
-            // Merge in the failed ids so the client can see their errors
-            for (const failed of failedFundings) {
-              returnedPlan.addError('general', failed);
-            }
-
-            // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-            await handleAsyncUpdates(reference, context, plan, project);
-
-            // We want to return the Plan and attach one set of errors for any failed fundings
-            return returnedPlan;
-          }
+    addPlanFunding: authenticatedResolver(
+      'addPlanFunding mutator',
+      UserRole.RESEARCHER,
+      async (_, { planId, projectFundingIds }, context: MyContext): Promise<Plan> => {
+        const reference = 'addPlanFunding mutator';
+        const plan = await Plan.findById(reference, context, planId);
+        if (isNullOrUndefined(plan)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project)) {
+
+          // Fetch all of the current Funders associated with this Plan
+          const fundings = await PlanFunding.findByPlanId(reference, context, plan.id);
+          const currentPlanFundingids = fundings ? fundings.map((d) => d.projectFundingId) : [];
+          // Use the helper function to determine which funders to add
+          const {
+            idsToBeSaved
+          } = PlanFunding.reconcileAssociationIds(
+            currentPlanFundingids,
+            projectFundingIds
+          );
+
+          const failedFundings = [];
+
+          // Add new records for projectFundingIds that are not already in planFundings table
+          for (const id of idsToBeSaved) {
+            const funding = new PlanFunding({ planId, projectFundingId: id });
+            const wasAdded = await funding.create(context);
+            if (!wasAdded) {
+              // Get errors from the failed object creation
+              failedFundings.push(`Unable to add projectFundingId: ${id}`);
+              context.logger.error(
+                prepareObjectForLogs({ planId, projectFundingId: id }),
+                `Failed to add PlanFunding in ${reference}`
+              );
+            }
+          }
+
+          // Get plan with new fundings
+          const returnedPlan = await Plan.findById(reference, context, plan.id);
+
+          // Merge in the failed ids so the client can see their errors
+          for (const failed of failedFundings) {
+            returnedPlan.addError('general', failed);
+          }
+
+          // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+          await handleAsyncUpdates(reference, context, plan, project);
+
+          // We want to return the Plan and attach one set of errors for any failed fundings
+          return returnedPlan;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // Update any number of planFundings by passing in an array of the new projectFundingIds. New ones will be added and existing ones
     // that are not included in the projectFundingIds array will be removed
-    updatePlanFunding: async (_, { planId, projectFundingIds }, context: MyContext): Promise<PlanFunding[]> => {
-      const reference = 'updatePlanFunding resolver';
-      try {
-
-        if (!isAuthorized(context.token)) {
-          throw context.token ? ForbiddenError() : AuthenticationError();
-        }
-
+    updatePlanFunding: authenticatedResolver(
+      'updatePlanFunding resolver',
+      UserRole.RESEARCHER,
+      async (_, { planId, projectFundingIds }, context: MyContext): Promise<PlanFunding[]> => {
+        const reference = 'updatePlanFunding resolver';
         const plan = await Plan.findById(reference, context, planId);
         if (isNullOrUndefined(plan)) {
           throw NotFoundError();
@@ -342,46 +304,36 @@ export const resolvers: Resolvers = {
 
           return await PlanFunding.findByPlanId(reference, context, plan.id);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // remove one plan funding
-    removePlanFunding: async (_, { planFundingId }, context: MyContext): Promise<PlanFunding> => {
-      const reference = 'removePlanFunding resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const funding = await PlanFunding.findById(reference, context, planFundingId);
-          if (isNullOrUndefined(funding)) {
-            throw NotFoundError();
-          }
-
-          const plan = await Plan.findById(reference, context, funding.planId);
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-            const deletedFunding = await funding.delete(context);
-
-            if (deletedFunding && !deletedFunding.hasErrors()) {
-              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-              await handleAsyncUpdates(reference, context, plan, project);
-            }
-
-            return deletedFunding;
-          }
+    removePlanFunding: authenticatedResolver(
+      'removePlanFunding resolver',
+      UserRole.RESEARCHER,
+      async (_, { planFundingId }, context: MyContext): Promise<PlanFunding> => {
+        const reference = 'removePlanFunding resolver';
+        const funding = await PlanFunding.findById(reference, context, planFundingId);
+        if (isNullOrUndefined(funding)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        const plan = await Plan.findById(reference, context, funding.planId);
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project)) {
+          const deletedFunding = await funding.delete(context);
+
+          if (deletedFunding && !deletedFunding.hasErrors()) {
+            // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+            await handleAsyncUpdates(reference, context, plan, project);
+          }
+
+          return deletedFunding;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
   },
 

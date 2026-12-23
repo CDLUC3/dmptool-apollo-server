@@ -16,6 +16,11 @@ const { logger } = await import('../../logger.js');
 const { resolvers } = await import('../versionedSection.js');
 const { Section } = await import('../../models/Section.js');
 const { Tag } = await import('../../models/Tag.js');
+const { VersionedSection } = await import('../../models/VersionedSection.js');
+const { VersionedCustomSection } = await import('../../models/VersionedCustomSection.js');
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const query = resolvers.Query as any;
 
 // The chained resolvers, called directly with the parent they are given
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,5 +61,53 @@ describe('VersionedSection chained resolvers', () => {
 
     expect(result).toBe(section);
     expect(findById).toHaveBeenCalledWith(expect.any(String), context, 12);
+  });
+});
+
+describe('Query.publishedSection', () => {
+  it('throws an AuthenticationError without a token', async () => {
+    await expect(
+      query.publishedSection({}, { versionedSectionId: 1 }, { ...context, token: null }, {})
+    ).rejects.toThrow('Unauthorized');
+  });
+
+  it('returns the versioned section', async () => {
+    const versioned = new VersionedSection({ id: 1 });
+    jest.spyOn(VersionedSection, 'findById').mockResolvedValue(versioned);
+
+    expect(await query.publishedSection({}, { versionedSectionId: 1 }, context, {})).toBe(versioned);
+  });
+});
+
+describe('Query.publishedCustomSection', () => {
+  it('throws an AuthenticationError without a token', async () => {
+    await expect(
+      query.publishedCustomSection({}, { customSectionId: 1, planId: 2 }, { ...context, token: null }, {})
+    ).rejects.toThrow('Unauthorized');
+  });
+
+  it('throws a ForbiddenError when the user has no affiliation', async () => {
+    context.token = { ...context.token, affiliationId: null };
+
+    await expect(
+      query.publishedCustomSection({}, { customSectionId: 1, planId: 2 }, context, {})
+    ).rejects.toThrow('Forbidden');
+  });
+
+  it('throws a NotFoundError when no custom section matches', async () => {
+    context.token = { ...context.token, affiliationId: 'https://ror.org/abc' };
+    jest.spyOn(VersionedCustomSection, 'findByPlanAndSectionId').mockResolvedValue(null);
+
+    await expect(
+      query.publishedCustomSection({}, { customSectionId: 1, planId: 2 }, context, {})
+    ).rejects.toThrow('Custom section with ID 1 not found');
+  });
+
+  it('returns the custom section', async () => {
+    context.token = { ...context.token, affiliationId: 'https://ror.org/abc' };
+    const custom = { id: 4 } as InstanceType<typeof VersionedCustomSection>;
+    jest.spyOn(VersionedCustomSection, 'findByPlanAndSectionId').mockResolvedValue(custom);
+
+    expect(await query.publishedCustomSection({}, { customSectionId: 1, planId: 2 }, context, {})).toBe(custom);
   });
 });

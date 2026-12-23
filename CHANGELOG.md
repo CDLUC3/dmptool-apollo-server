@@ -209,6 +209,7 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Update nodemailer and jest dependencies and remove old minimatch override
 - Fixed issue with plan publish resolver checking for wrong "primary" owner when adding work to owner's ORCID record
 - Updated `husky` precommit and buildspec to run `npm run test`
 - Updated test scripts so that `npm run test` runs the tests without DB access and `npm run test-with-db` runs the full suite

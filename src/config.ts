@@ -10,6 +10,7 @@ import { resolvers } from './resolver.js';
 import { mocks } from './mocks.js';
 import { loggerPlugin } from './plugins/logger.js';
 import { Logger } from "pino";
+import { KeyvAdapter } from '@apollo/utils.keyvadapter';
 
 dotenv.config();
 
@@ -31,10 +32,13 @@ function baseConfig() {
 }
 
 // Standard Apollo server configuration regardless of whether we are using mock data or not
-export function serverConfig(logger: Logger, httpServer) {
+export function serverConfig(logger: Logger, httpServer, cache: KeyvAdapter) {
+  const isProduction = process.env.NODE_ENV === 'production';
   return {
     ...baseConfig(),
     ...{
+      // Persisted query hashes are shared between production instances through Redis.
+      ...(isProduction ? { persistedQueries: { cache } } : {}),
       plugins: [
         // The LoggerPlugin is used by Apollo server to record events in the request/response
         // lifecycle as well as handling any GraphQL errors

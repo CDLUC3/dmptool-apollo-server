@@ -1,4 +1,4 @@
-import { GraphQLError } from "graphql";
+import { GraphQLError, GraphQLResolveInfo } from "graphql";
 import { MyContext } from "../context.js";
 import {
   Plan,
@@ -115,9 +115,13 @@ export const resolvers: Resolvers = {
     publicPlansSearch: async (
       _: Record<PropertyKey, never>,
       { options }: { options: PublicPlanSearchOptions },
-      context: MyContext
+      context: MyContext,
+      info: GraphQLResolveInfo & { cacheControl: { setCacheHint: (hint: { maxAge: number; scope: 'PUBLIC' }) => void } }
     ): Promise<PublicPlanSearchResults> => {
       const reference = 'Public plan search resolver';
+      if (process.env.NODE_ENV === 'production') {
+        info.cacheControl.setCacheHint({ maxAge: 30, scope: 'PUBLIC' });
+      }
 
       try {
         // Validate the pagination options
@@ -561,15 +565,42 @@ export const resolvers: Resolvers = {
      * @throws NotFoundError when the Plan is not found
      * @throws InternalServerError when a fatal error has occurred
      */
-    publicPlanVersionByDMPId: async (_, { dmpId, version }, context: MyContext): Promise<PlanVersionSnapshot> => {
+    publicPlanVersionByDMPId: async (
+      _,
+      { dmpId, version },
+      context: MyContext,
+      info: GraphQLResolveInfo & { cacheControl: { setCacheHint: (hint: { maxAge: number; scope: 'PUBLIC' }) => void } }
+    ): Promise<PlanVersionSnapshot> => {
       const reference = 'publicPlanVersionByDMPId resolver';
       try {
+        if (process.env.NODE_ENV === 'production') {
+          info.cacheControl.setCacheHint({ maxAge: 60, scope: 'PUBLIC' });
+        }
+        // Version snapshots are public and immutable once registered. Keep a short Redis
+        // cache in production to avoid repeated Dynamo/database work across instances.
+        const snapshotCacheKey = `public-plan-version:${dmpId}:${version}`;
+        if (process.env.NODE_ENV === 'production') {
+          try {
+            const cached = await context.cache.get(snapshotCacheKey);
+            if (cached) return JSON.parse(cached as string) as PlanVersionSnapshot;
+          } catch (cacheError) {
+            context.logger.warn({ err: cacheError }, 'Unable to read public plan version cache');
+          }
+        }
+
         const snapshot = await getPlanVersionSnapshot(reference, context, dmpId, version);
 
         if (!snapshot) {
           throw NotFoundError(`Version ${version} of DMP ${dmpId} not found`);
         }
 
+        if (process.env.NODE_ENV === 'production') {
+          try {
+            await context.cache.set(snapshotCacheKey, JSON.stringify(snapshot), { ttl: 60 });
+          } catch (cacheError) {
+            context.logger.warn({ err: cacheError }, 'Unable to write public plan version cache');
+          }
+        }
         return snapshot;
       } catch (err) {
         if (err instanceof GraphQLError) throw err;

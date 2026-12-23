@@ -20,11 +20,9 @@ import {
 } from "../services/templateService.js";
 import { cloneSection } from "../services/sectionService.js";
 import { cloneQuestion } from "../services/questionService.js";
-import { authenticatedResolver, isAdmin, isSuperAdmin } from "../services/authService.js";
-import { AuthenticationError, ForbiddenError, InternalServerError, NotFoundError } from "../utils/graphQLErrors.js";
+import { authenticatedResolver, isSuperAdmin } from "../services/authService.js";
+import { ForbiddenError, NotFoundError } from "../utils/graphQLErrors.js";
 import { VersionedTemplate, TemplateVersionType } from "../models/VersionedTemplate.js";
-import { prepareObjectForLogs } from "../logger.js";
-import { GraphQLError } from "graphql";
 import { generalConfig } from "../config/generalConfig.js";
 import { PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
@@ -36,57 +34,43 @@ import { AdminNotification } from "../models/AdminNotifications.js";
 export const resolvers: Resolvers = {
   Query: {
     // Get the Templates that belong to the current user's affiliation (user must be an Admin)
-    myTemplates: async (_, { term, paginationOptions }, context: MyContext): Promise<TemplateSearchResults> => {
-      const reference = 'myTemplates resolver';
-      try {
-        if (isAdmin(context.token)) {
-          const opts = !isNullOrUndefined(paginationOptions) && paginationOptions.type === PaginationType.OFFSET
-            ? paginationOptions as PaginationOptionsForOffsets
-            : { ...paginationOptions, type: PaginationType.CURSOR } as PaginationOptionsForCursors;
+    myTemplates: authenticatedResolver(
+      'myTemplates resolver',
+      UserRole.ADMIN,
+      async (_, { term, paginationOptions }, context: MyContext): Promise<TemplateSearchResults> => {
+        const reference = 'myTemplates resolver';
+        const opts = !isNullOrUndefined(paginationOptions) && paginationOptions.type === PaginationType.OFFSET
+          ? paginationOptions as PaginationOptionsForOffsets
+          : { ...paginationOptions, type: PaginationType.CURSOR } as PaginationOptionsForCursors;
 
-          return await TemplateSearchResult.findByAffiliationIdAndTerm(
-            reference,
-            context,
-            context.token.affiliationId,
-            term,
-            opts,
-          );
-        }
-        // Unauthorized!
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        return await TemplateSearchResult.findByAffiliationIdAndTerm(
+          reference,
+          context,
+          context.token.affiliationId,
+          term,
+          opts,
+        );
       }
-    },
+    ),
 
     // Get the specified Template (user must be an Admin)
     //    - called by the Template Overview page
-    template: async (_, { templateId }, context: MyContext): Promise<Template> => {
-      const reference = 'template resolver';
-      try {
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
-          if (template) {
-            // Verify that the current user has permission to access the Template
-            if (await hasPermissionOnTemplate(context, template)) {
-              return template;
-            }
-            throw ForbiddenError();
+    template: authenticatedResolver(
+      'template resolver',
+      UserRole.ADMIN,
+      async (_, { templateId }, context: MyContext): Promise<Template> => {
+        const reference = 'template resolver';
+        const template = await Template.findById(reference, context, templateId);
+        if (template) {
+          // Verify that the current user has permission to access the Template
+          if (await hasPermissionOnTemplate(context, template)) {
+            return template;
           }
-          throw NotFoundError();
+          throw ForbiddenError();
         }
-        // Unauthorized!
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw NotFoundError();
       }
-    },
+    ),
 
     // Check whether a Template name is available for the current user's affiliation (user must be an Admin)
     //    - called by the Template Builder - initial page (Create Template)
@@ -111,371 +95,340 @@ export const resolvers: Resolvers = {
     //    - copyFromTemplateId: Copy from working template (must be owned by admin)
     //    - copyFromVersionedTemplateId: Copy from published version (any published template)
     //    - called by the Template Builder - prior template selection page AND the initial page
-    addTemplate: async (_, { name, copyFromTemplateId, copyFromVersionedTemplateId }, context: MyContext): Promise<Template> => {
-      const reference = 'addTemplate resolver';
-      try {
-        if (isAdmin(context.token)) {
-          let template: Template;
-          let adminOwnsTemplate = false;
-          let sourceTemplateId: number;
+    addTemplate: authenticatedResolver(
+      'addTemplate resolver',
+      UserRole.ADMIN,
+      async (_, { name, copyFromTemplateId, copyFromVersionedTemplateId }, context: MyContext): Promise<Template> => {
+        const reference = 'addTemplate resolver';
+        let template: Template;
+        let adminOwnsTemplate = false;
+        let sourceTemplateId: number;
 
-          // Validate that only one copy source is provided
-          if (copyFromTemplateId && copyFromVersionedTemplateId) {
+        // Validate that only one copy source is provided
+        if (copyFromTemplateId && copyFromVersionedTemplateId) {
+          template = new Template({ name, ownerId: context.token.affiliationId });
+          template.addError('general', 'Cannot specify both copyFromTemplateId and copyFromVersionedTemplateId');
+          return template;
+        }
+
+        if (copyFromTemplateId) {
+          // Copy from a working template (must be owned by admin)
+          const originalTemplate = await Template.findById(reference, context, copyFromTemplateId);
+
+          if (originalTemplate) {
+            // Check if the admin owns this template
+            if (originalTemplate.ownerId === context.token.affiliationId) {
+              adminOwnsTemplate = true;
+              sourceTemplateId = copyFromTemplateId;
+              template = cloneTemplate(context.token?.id, context.token.affiliationId, originalTemplate);
+              template.name = name;
+              template.sourceTemplateId = copyFromTemplateId;
+              template.sourceVersionedTemplateId = null;
+            }
+          } else {
+            // Template not found
             template = new Template({ name, ownerId: context.token.affiliationId });
-            template.addError('general', 'Cannot specify both copyFromTemplateId and copyFromVersionedTemplateId');
+            template.addError('general', 'Template not found');
             return template;
           }
+        } else if (copyFromVersionedTemplateId) {
+          // Copy from a published versioned template (any published template)
+          const versionedTemplate = await VersionedTemplate.findById(reference, context, copyFromVersionedTemplateId);
 
-          if (copyFromTemplateId) {
-            // Copy from a working template (must be owned by admin)
-            const originalTemplate = await Template.findById(reference, context, copyFromTemplateId);
-
-            if (originalTemplate) {
-              // Check if the admin owns this template
-              if (originalTemplate.ownerId === context.token.affiliationId) {
-                adminOwnsTemplate = true;
-                sourceTemplateId = copyFromTemplateId;
-                template = cloneTemplate(context.token?.id, context.token.affiliationId, originalTemplate);
-                template.name = name;
-                template.sourceTemplateId = copyFromTemplateId;
-                template.sourceVersionedTemplateId = null;
-              }
-            } else {
-              // Template not found
-              template = new Template({ name, ownerId: context.token.affiliationId });
-              template.addError('general', 'Template not found');
-              return template;
-            }
-          } else if (copyFromVersionedTemplateId) {
-            // Copy from a published versioned template (any published template)
-            const versionedTemplate = await VersionedTemplate.findById(reference, context, copyFromVersionedTemplateId);
-
-            if (versionedTemplate) {
-              adminOwnsTemplate = false; // Always copy from versioned tables
-              template = cloneTemplate(context.token?.id, context.token.affiliationId, versionedTemplate);
-              template.name = name;
-              template.sourceTemplateId = null;
-              template.sourceVersionedTemplateId = copyFromVersionedTemplateId;
-            } else {
-              // Versioned template not found
-              template = new Template({ name, ownerId: context.token.affiliationId });
-              template.addError('general', 'Published template version not found');
-              return template;
-            }
-          }
-
-          if (!template) {
-            // Create a new blank template
+          if (versionedTemplate) {
+            adminOwnsTemplate = false; // Always copy from versioned tables
+            template = cloneTemplate(context.token?.id, context.token.affiliationId, versionedTemplate);
+            template.name = name;
+            template.sourceTemplateId = null;
+            template.sourceVersionedTemplateId = copyFromVersionedTemplateId;
+          } else {
+            // Versioned template not found
             template = new Template({ name, ownerId: context.token.affiliationId });
+            template.addError('general', 'Published template version not found');
+            return template;
           }
+        }
 
-          // Create new template
-          const newTemplate = await template.create(context);
+        if (!template) {
+          // Create a new blank template
+          template = new Template({ name, ownerId: context.token.affiliationId });
+        }
 
-          // Notify all org admins of the new template
-          if (newTemplate?.id) {
-            await AdminNotification.addNotificationForAffiliation(
-              reference,
-              context,
-              context.token.affiliationId,
-              'TEMPLATE_CREATED',
-              { templateId: newTemplate.id },
-            );
-          }
+        // Create new template
+        const newTemplate = await template.create(context);
+
+        // Notify all org admins of the new template
+        if (newTemplate?.id) {
+          await AdminNotification.addNotificationForAffiliation(
+            reference,
+            context,
+            context.token.affiliationId,
+            'TEMPLATE_CREATED',
+            { templateId: newTemplate.id },
+          );
+        }
 
 
-          const templateId = newTemplate.id;
+        const templateId = newTemplate.id;
 
-          // Add generic error
-          if (!newTemplate || newTemplate.hasErrors()) {
-            template.addError('general', 'Unable to create Template');
-          }
+        // Add generic error
+        if (!newTemplate || newTemplate.hasErrors()) {
+          template.addError('general', 'Unable to create Template');
+        }
 
-          if (templateId && (copyFromTemplateId || copyFromVersionedTemplateId) && !newTemplate.hasErrors()) {
-            if (adminOwnsTemplate) {
-              // Copy from working tables (templates, sections, questions)
-              const sections = await Section.findByTemplateId(reference, context, sourceTemplateId);
+        if (templateId && (copyFromTemplateId || copyFromVersionedTemplateId) && !newTemplate.hasErrors()) {
+          if (adminOwnsTemplate) {
+            // Copy from working tables (templates, sections, questions)
+            const sections = await Section.findByTemplateId(reference, context, sourceTemplateId);
 
-              for (const section of sections) {
-                const sectionId = section.id;
-                const newSection = cloneSection(context.token?.id, templateId, section);
-                if (newSection && !newSection.hasErrors()) {
-                  const createdSection = await newSection.create(context, templateId);
-                  const createdSectionId = createdSection.id;
+            for (const section of sections) {
+              const sectionId = section.id;
+              const newSection = cloneSection(context.token?.id, templateId, section);
+              if (newSection && !newSection.hasErrors()) {
+                const createdSection = await newSection.create(context, templateId);
+                const createdSectionId = createdSection.id;
 
-                  // Fetch and copy all related questions from questions table
-                  const questions = await Question.findBySectionId(reference, context, sectionId);
+                // Fetch and copy all related questions from questions table
+                const questions = await Question.findBySectionId(reference, context, sectionId);
 
-                  for (const q of questions) {
-                    const question = cloneQuestion(context.token?.id, templateId, createdSectionId, q);
-                    if (question) {
-                      const newQuestion = await question.create(context);
-                      if (newQuestion && newQuestion.hasErrors()) {
-                        context.logger.error(`${reference} failed to clone question`);
-                        newTemplate.addError('questions', 'Created Template but unable to clone all questions');
-                      } else if (newQuestion?.id) {
-                        // Get tags that belong to the source question, so we can copy them onto the clone
-                        const sourceTags = await Tag.findByQuestionId(reference, context, q.id);
+                for (const q of questions) {
+                  const question = cloneQuestion(context.token?.id, templateId, createdSectionId, q);
+                  if (question) {
+                    const newQuestion = await question.create(context);
+                    if (newQuestion && newQuestion.hasErrors()) {
+                      context.logger.error(`${reference} failed to clone question`);
+                      newTemplate.addError('questions', 'Created Template but unable to clone all questions');
+                    } else if (newQuestion?.id) {
+                      // Get tags that belong to the source question, so we can copy them onto the clone
+                      const sourceTags = await Tag.findByQuestionId(reference, context, q.id);
 
-                        for (const tag of sourceTags) {
-                          const wasAdded = await tag.addToQuestion(context, newQuestion.id);
-                          if (!wasAdded) {
-                            context.logger.error(`${reference} failed to copy tag ${tag.id} to cloned question ${newQuestion.id}`);
-                            newTemplate.addError('questions', 'Created Template but unable to clone all question tags');
-                          }
+                      for (const tag of sourceTags) {
+                        const wasAdded = await tag.addToQuestion(context, newQuestion.id);
+                        if (!wasAdded) {
+                          context.logger.error(`${reference} failed to copy tag ${tag.id} to cloned question ${newQuestion.id}`);
+                          newTemplate.addError('questions', 'Created Template but unable to clone all question tags');
                         }
                       }
                     }
                   }
-                } else {
-                  context.logger.error(`${reference} failed to clone section`);
-                  newTemplate.addError('sections', 'Created Template but unable to clone all sections');
                 }
+              } else {
+                context.logger.error(`${reference} failed to clone section`);
+                newTemplate.addError('sections', 'Created Template but unable to clone all sections');
               }
-            } else {
-              // Copy from published/versioned tables (versionedTemplates, versionedSections, versionedQuestions)
-              const versionedSections = await VersionedSection.findByTemplateId(reference, context, copyFromVersionedTemplateId);
+            }
+          } else {
+            // Copy from published/versioned tables (versionedTemplates, versionedSections, versionedQuestions)
+            const versionedSections = await VersionedSection.findByTemplateId(reference, context, copyFromVersionedTemplateId);
 
-              for (const versionedSection of versionedSections) {
-                const versionedSectionId = versionedSection.id;
-                const section = cloneSection(context.token?.id, templateId, versionedSection);
-                if (section && !section.hasErrors()) {
-                  const newSection = await section.create(context, templateId);
-                  const sectionId = newSection.id;
+            for (const versionedSection of versionedSections) {
+              const versionedSectionId = versionedSection.id;
+              const section = cloneSection(context.token?.id, templateId, versionedSection);
+              if (section && !section.hasErrors()) {
+                const newSection = await section.create(context, templateId);
+                const sectionId = newSection.id;
 
-                  // Fetch and copy all related versionedQuestions to questions table
-                  const versionedQuestions = await VersionedQuestion.findByVersionedSectionId(
-                    reference,
-                    context,
-                    versionedSectionId
-                  );
+                // Fetch and copy all related versionedQuestions to questions table
+                const versionedQuestions = await VersionedQuestion.findByVersionedSectionId(
+                  reference,
+                  context,
+                  versionedSectionId
+                );
 
-                  for (const versionedQuestion of versionedQuestions) {
-                    const question = await cloneQuestion(context.token?.id, templateId, sectionId, versionedQuestion);
-                    if (question) {
-                      const newQuestion = await question.create(context);
-                      if (newQuestion && newQuestion.hasErrors()) {
-                        context.logger.error(`${reference} failed to clone question`);
-                        newTemplate.addError('questions', 'Created Template but unable to clone all questions');
-                      }
+                for (const versionedQuestion of versionedQuestions) {
+                  const question = await cloneQuestion(context.token?.id, templateId, sectionId, versionedQuestion);
+                  if (question) {
+                    const newQuestion = await question.create(context);
+                    if (newQuestion && newQuestion.hasErrors()) {
+                      context.logger.error(`${reference} failed to clone question`);
+                      newTemplate.addError('questions', 'Created Template but unable to clone all questions');
                     }
                   }
-                } else {
-                  context.logger.error(`${reference} failed to clone section`);
-                  newTemplate.addError('sections', 'Created Template but unable to clone all sections');
                 }
+              } else {
+                context.logger.error(`${reference} failed to clone section`);
+                newTemplate.addError('sections', 'Created Template but unable to clone all sections');
               }
             }
-
-            // Copy the funder and sample plan links
-            const sourceLinks = adminOwnsTemplate
-              ? await TemplateLink.findByTemplateId(reference, context, sourceTemplateId)
-              : await VersionedTemplateLink.findByVersionedTemplateId(reference, context, copyFromVersionedTemplateId);
-            const allLinksCopied = await cloneTemplateLinks(context, sourceLinks, templateId);
-            if (!allLinksCopied) {
-              newTemplate.addError('general', 'Created Template but unable to copy all links');
-            }
           }
 
-          return newTemplate;
+          // Copy the funder and sample plan links
+          const sourceLinks = adminOwnsTemplate
+            ? await TemplateLink.findByTemplateId(reference, context, sourceTemplateId)
+            : await VersionedTemplateLink.findByVersionedTemplateId(reference, context, copyFromVersionedTemplateId);
+          const allLinksCopied = await cloneTemplateLinks(context, sourceLinks, templateId);
+          if (!allLinksCopied) {
+            newTemplate.addError('general', 'Created Template but unable to copy all links');
+          }
         }
-        // Unauthorized!
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        return newTemplate;
       }
-    },
+    ),
 
     // Mark the specified template as the default
-    markAsDefaultTemplate: async (_, { templateId }, context: MyContext): Promise<Template> => {
-      const reference = 'markAsDefaultTemplate resolver';
-      try {
-        if (isSuperAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
-          if (!template) {
-            throw NotFoundError('Template does not exist');
-          }
-
-          if (await setDefaultTemplate(reference, context, template)) {
-            // Refetch the updated template and return it
-            return await Template.findById(reference, context, templateId);
-          } else {
-            template.addError('general', 'Unable to mark the template as the default');
-          }
-          return template
+    markAsDefaultTemplate: authenticatedResolver(
+      'markAsDefaultTemplate resolver',
+      UserRole.SUPERADMIN,
+      async (_, { templateId }, context: MyContext): Promise<Template> => {
+        const reference = 'markAsDefaultTemplate resolver';
+        const template = await Template.findById(reference, context, templateId);
+        if (!template) {
+          throw NotFoundError('Template does not exist');
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        if (await setDefaultTemplate(reference, context, template)) {
+          // Refetch the updated template and return it
+          return await Template.findById(reference, context, templateId);
+        } else {
+          template.addError('general', 'Unable to mark the template as the default');
+        }
+        return template
       }
-    },
+    ),
 
     // Update the specified template
     //    - called by the Template options page
-    updateTemplate: async (_, { templateId, name, bestPractice }, context: MyContext): Promise<Template> => {
-      const reference = 'updateTemplate resolver';
-      try {
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
+    updateTemplate: authenticatedResolver(
+      'updateTemplate resolver',
+      UserRole.ADMIN,
+      async (_, { templateId, name, bestPractice }, context: MyContext): Promise<Template> => {
+        const reference = 'updateTemplate resolver';
+        const template = await Template.findById(reference, context, templateId);
 
-          // Need to create an instance of template in order to access the "update" method below
-          const templateInstance = new Template({ ...template });
+        // Need to create an instance of template in order to access the "update" method below
+        const templateInstance = new Template({ ...template });
 
-          // Only allow the bestPractice flag to be changed if the user is a Super admin!
-          templateInstance.bestPractice = isSuperAdmin(context.token) && bestPractice !== undefined
-            ? bestPractice
-            : template.bestPractice;
+        // Only allow the bestPractice flag to be changed if the user is a Super admin!
+        templateInstance.bestPractice = isSuperAdmin(context.token) && bestPractice !== undefined
+          ? bestPractice
+          : template.bestPractice;
 
-          if (templateInstance) {
-            if (await hasPermissionOnTemplate(context, template)) {
-              // Update the fields and then save
-              templateInstance.name = name;
-              const updated = await templateInstance.update(context);
-              if (!updated || updated.hasErrors()) {
-                updated?.addError('general', 'Unable to update Template');
-              }
-
-              return updated.hasErrors() ? updated : Template.findById(reference, context, templateId);
+        if (templateInstance) {
+          if (await hasPermissionOnTemplate(context, template)) {
+            // Update the fields and then save
+            templateInstance.name = name;
+            const updated = await templateInstance.update(context);
+            if (!updated || updated.hasErrors()) {
+              updated?.addError('general', 'Unable to update Template');
             }
-          }
-          throw NotFoundError();
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+            return updated.hasErrors() ? updated : Template.findById(reference, context, templateId);
+          }
+        }
+        throw NotFoundError();
       }
-    },
+    ),
 
     // Unpublish the template.
     //    - called by the Template options page
-    archiveTemplate: async (_, { templateId }, context: MyContext): Promise<Template> => {
-      const reference = 'archiveTemplate resolver';
-      try {
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
+    archiveTemplate: authenticatedResolver(
+      'archiveTemplate resolver',
+      UserRole.ADMIN,
+      async (_, { templateId }, context: MyContext): Promise<Template> => {
+        const reference = 'archiveTemplate resolver';
+        const template = await Template.findById(reference, context, templateId);
 
-          if (template) {
-            // Need to create an instance of template in order to access the "update" or "delete" method below
-            const templateInstance = new Template({ ...template });
-
-            if (await hasPermissionOnTemplate(context, template)) {
-              // Check if there are any plans associated with any versionedTemplate for this template
-              const hasPlans = await VersionedTemplate.hasAssociatedPlans(reference, context, templateId);
-
-              // Mark all customizations as ORPHANED since the template is being archived
-              const nbrCustomizations = await handleFunderTemplateArchive(
-                reference,
-                context,
-                templateId
-              )
-
-              // If the template has associated plans or customizations then we cannot delete it!
-              if (hasPlans || nbrCustomizations > 0) {
-                // Template has associated plans, so unpublish it instead of deleting
-                templateInstance.latestPublishVersion = null;
-                templateInstance.latestPublishDate = null;
-                templateInstance.isDirty = true;
-
-                const updated = await templateInstance.update(context);
-                if (!updated || updated.hasErrors()) {
-                  updated?.addError('general', 'Unable to unpublish Template');
-                }
-
-                // Set all related versionedTemplates to inactive
-                if (updated && !updated.hasErrors()) {
-                  await VersionedTemplate.deactivateByTemplateId(reference, context, templateId);
-                }
-
-                return updated;
-              } else {
-                // No plans associated, safe to delete the template. The delete takes its
-                // published versions out of use first, so it runs in a transaction: if the
-                // delete fails, they stay as they were
-                try {
-                  await context.dataSources.sqlDataSource.withTransaction(context, async () => {
-                    if (!(await templateInstance.delete(context))) {
-                      throw new Error('Template was not deleted');
-                    }
-                  });
-                } catch {
-                  // withTransaction has logged the failure and rolled back
-                  templateInstance.addError('general', 'Unable to delete Template');
-                }
-                return templateInstance;
-              }
-            }
-          }
-          throw NotFoundError();
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
-      }
-    },
-
-    // Publish the template or save as a draft
-    //     - called from the Template overview page
-    createTemplateVersion: async (_, { templateId, comment, versionType, latestPublishVisibility }, context: MyContext): Promise<Template> => {
-      const reference = 'createTemplateVersion resolver';
-      try {
-        if (isAdmin(context.token)) {
-          const template = await Template.findById(reference, context, templateId);
-          // Need to create an instance of template in order to access the "update" method below
+        if (template) {
+          // Need to create an instance of template in order to access the "update" or "delete" method below
           const templateInstance = new Template({ ...template });
 
-          if (templateInstance) {
-            if (await hasPermissionOnTemplate(context, template)) {
-              const versions = await VersionedTemplate.findByTemplateId(reference, context, templateId);
+          if (await hasPermissionOnTemplate(context, template)) {
+            // Check if there are any plans associated with any versionedTemplate for this template
+            const hasPlans = await VersionedTemplate.hasAssociatedPlans(reference, context, templateId);
 
-              let versionedTemplate: VersionedTemplate | null = null;
+            // Mark all customizations as ORPHANED since the template is being archived
+            const nbrCustomizations = await handleFunderTemplateArchive(
+              reference,
+              context,
+              templateId
+            )
+
+            // If the template has associated plans or customizations then we cannot delete it!
+            if (hasPlans || nbrCustomizations > 0) {
+              // Template has associated plans, so unpublish it instead of deleting
+              templateInstance.latestPublishVersion = null;
+              templateInstance.latestPublishDate = null;
+              templateInstance.isDirty = true;
+
+              const updated = await templateInstance.update(context);
+              if (!updated || updated.hasErrors()) {
+                updated?.addError('general', 'Unable to unpublish Template');
+              }
+
+              // Set all related versionedTemplates to inactive
+              if (updated && !updated.hasErrors()) {
+                await VersionedTemplate.deactivateByTemplateId(reference, context, templateId);
+              }
+
+              return updated;
+            } else {
+              // No plans associated, safe to delete the template. The delete takes its
+              // published versions out of use first, so it runs in a transaction: if the
+              // delete fails, they stay as they were
               try {
-                versionedTemplate = await generateTemplateVersion(
-                  context,
-                  templateInstance,
-                  versions,
-                  context.token.id,
-                  comment,
-                  latestPublishVisibility as TemplateVisibility,
-                  TemplateVersionType[versionType]
-                );
-              } catch (err) {
-                templateInstance.addError('general', err.message);
-                return templateInstance;
+                await context.dataSources.sqlDataSource.withTransaction(context, async () => {
+                  if (!(await templateInstance.delete(context))) {
+                    throw new Error('Template was not deleted');
+                  }
+                });
+              } catch {
+                // withTransaction has logged the failure and rolled back
+                templateInstance.addError('general', 'Unable to delete Template');
               }
-
-              // If the versionedTemplate is not null then the versioning process succeeded
-              if (versionedTemplate && !versionedTemplate.hasErrors()) {
-                // Reload the template and return it.
-                return await Template.findById(reference, context, templateId);
-              }
-
-              // Add generic error
-              templateInstance.addError('general', 'Unable to version the Template');
               return templateInstance;
             }
           }
-          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw NotFoundError();
       }
-    },
+    ),
+
+    // Publish the template or save as a draft
+    //     - called from the Template overview page
+    createTemplateVersion: authenticatedResolver(
+      'createTemplateVersion resolver',
+      UserRole.ADMIN,
+      async (_, { templateId, comment, versionType, latestPublishVisibility }, context: MyContext): Promise<Template> => {
+        const reference = 'createTemplateVersion resolver';
+        const template = await Template.findById(reference, context, templateId);
+        // Need to create an instance of template in order to access the "update" method below
+        const templateInstance = new Template({ ...template });
+
+        if (templateInstance) {
+          if (await hasPermissionOnTemplate(context, template)) {
+            const versions = await VersionedTemplate.findByTemplateId(reference, context, templateId);
+
+            let versionedTemplate: VersionedTemplate | null;
+            try {
+              versionedTemplate = await generateTemplateVersion(
+                context,
+                templateInstance,
+                versions,
+                context.token.id,
+                comment,
+                latestPublishVisibility as TemplateVisibility,
+                TemplateVersionType[versionType]
+              );
+            } catch (err) {
+              templateInstance.addError('general', err.message);
+              return templateInstance;
+            }
+
+            // If the versionedTemplate is not null then the versioning process succeeded
+            if (versionedTemplate && !versionedTemplate.hasErrors()) {
+              // Reload the template and return it.
+              return await Template.findById(reference, context, templateId);
+            }
+
+            // Add generic error
+            templateInstance.addError('general', 'Unable to version the Template');
+            return templateInstance;
+          }
+        }
+        throw NotFoundError();
+      }
+    ),
   },
 
   TemplateSearchResult: {

@@ -1,15 +1,25 @@
-import { prepareObjectForLogs } from '../logger.js';
 import { Resolvers } from "../types.js";
+import type {
+  MutationAddPlanMemberArgs,
+  MutationAddProjectMemberArgs,
+  MutationRemovePlanMemberArgs,
+  MutationRemoveProjectMemberArgs,
+  MutationUpdatePlanMemberArgs,
+  MutationUpdateProjectMemberArgs,
+  QueryPlanMembersArgs,
+  QueryProjectMemberArgs,
+  QueryProjectMembersArgs,
+} from "../types.js";
 import { Affiliation } from '../models/Affiliation.js';
 import { MemberRole } from '../models/MemberRole.js';
 import { Project } from '../models/Project.js';
 import { PlanMember, ProjectMember } from "../models/Member.js";
+import { UserRole } from '../models/User.js';
 import { MyContext } from '../context.js';
-import { isAuthorized } from '../services/authService.js';
-import { AuthenticationError, ForbiddenError, InternalServerError, NotFoundError } from '../utils/graphQLErrors.js';
+import { authenticatedResolver } from '../services/authService.js';
+import { ForbiddenError, NotFoundError } from '../utils/graphQLErrors.js';
 import { hasPermissionOnProject } from '../services/projectService.js';
 import { handleAsyncUpdates, updateMemberRoles } from '../services/planService.js';
-import { GraphQLError } from 'graphql';
 import { Plan } from '../models/Plan.js';
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
 import { resolveEmail } from '../utils/emailMasking.js';
@@ -20,212 +30,119 @@ import { resolveAffiliation } from '../services/affiliationService.js';
 export const resolvers: Resolvers = {
   Query: {
     // return all of the members for the specified project
-    projectMembers: async (_, { projectId }, context: MyContext): Promise<ProjectMember[]> => {
-      const reference = 'projectMembers resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const project = await Project.findById(reference, context, projectId);
-          if (isNullOrUndefined(project)) {
-            throw NotFoundError();
-          }
-
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            return await ProjectMember.findByProjectId(reference, context, projectId);
-          }
+    projectMembers: authenticatedResolver(
+      'projectMembers resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectId }: QueryProjectMembersArgs,
+        context: MyContext
+      ): Promise<ProjectMember[]> => {
+        const reference = 'projectMembers resolver';
+        const project = await Project.findById(reference, context, projectId);
+        if (isNullOrUndefined(project)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return await ProjectMember.findByProjectId(reference, context, projectId);
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // return a specific member
-    projectMember: async (_, { projectMemberId }, context: MyContext): Promise<ProjectMember> => {
-      const reference = 'projectMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const member = await ProjectMember.findById(reference, context, projectMemberId);
-          if (isNullOrUndefined(member)) {
-            throw NotFoundError();
-          }
-
-          const project = await Project.findById(reference, context, member.projectId);
-
-          if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            return member;
-          }
+    projectMember: authenticatedResolver(
+      'projectMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectMemberId }: QueryProjectMemberArgs,
+        context: MyContext
+      ): Promise<ProjectMember> => {
+        const reference = 'projectMember resolver';
+        const member = await ProjectMember.findById(reference, context, projectMemberId);
+        if (isNullOrUndefined(member)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
-      }
-    },
+        const project = await Project.findById(reference, context, member.projectId);
 
-    planMembers: async (_, { planId }, context: MyContext): Promise<PlanMember[]> => {
-      const reference = 'planMembers resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (isNullOrUndefined(plan)) {
-            throw NotFoundError();
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            return await PlanMember.findByPlanId(reference, context, plan.id);
-          }
+        if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return member;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
+
+    planMembers: authenticatedResolver(
+      'planMembers resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { planId }: QueryPlanMembersArgs,
+        context: MyContext
+      ): Promise<PlanMember[]> => {
+        const reference = 'planMembers resolver';
+        const plan = await Plan.findById(reference, context, planId);
+        if (isNullOrUndefined(plan)) {
+          throw NotFoundError();
+        }
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          return await PlanMember.findByPlanId(reference, context, plan.id);
+        }
+        throw ForbiddenError();
+      }
+    ),
   },
 
   Mutation: {
     // add a new ProjectMember
-    addProjectMember: async (_, { input }, context: MyContext) => {
-      const reference = 'addProjectMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const project = await Project.findById(reference, context, input.projectId);
-          if (isNullOrUndefined(project)) {
-            throw NotFoundError();
-          }
-
-          const { affiliationId, error } = await resolveAffiliation(reference, context, input, context.token.id);
-          if (error) {
-            const errorMember = new ProjectMember(input);
-            errorMember.addError('affiliation', error);
-            return errorMember;
-          }
-          input.affiliationId = affiliationId;
-
-          if (await hasPermissionOnProject(context, project)) {
-            const newMember = new ProjectMember(input);
-            const created = await newMember.create(context, project.id);
-
-            if (isNullOrUndefined(created?.id)) {
-              // A null was returned so add a generic error and return it
-              if (isNullOrUndefined(newMember.errors['general'])) {
-                newMember.addError('general', 'Unable to create Member');
-              }
-              return newMember;
-            }
-
-            // If any MemberRole were specified and there were no errors creating the record
-            if (Array.isArray(input.memberRoleIds)) {
-              if (created && !created.hasErrors()) {
-                const addErrors = [];
-                // Add any memberRole associations
-                for (const id of input.memberRoleIds) {
-                  const role = await MemberRole.findById(reference, context, id);
-                  if (role) {
-                    const wasAdded = await role.addToProjectMember(context, created.id);
-                    if (!wasAdded) {
-                      addErrors.push(role.label);
-                    }
-                  }
-                }
-                // If any failed to be added, then add an error to the ProjectMember
-                if (addErrors.length > 0) {
-                  created.addError('memberRoles', `Created but unable to assign roles: ${addErrors.join(', ')}`);
-                }
-              }
-            } else {
-              // Since no roles were provided, we will default to one
-              const role = await MemberRole.defaultRole(context, reference);
-              await role.addToProjectMember(context, created.id);
-            }
-
-            return created;
-          }
+    addProjectMember: authenticatedResolver(
+      'addProjectMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { input }: MutationAddProjectMemberArgs,
+        context: MyContext
+      ): Promise<ProjectMember> => {
+        const reference = 'addProjectMember resolver';
+        const project = await Project.findById(reference, context, input.projectId);
+        if (isNullOrUndefined(project)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
-      }
-    },
+        const { affiliationId, error } = await resolveAffiliation(reference, context, input, context.token.id);
+        if (error) {
+          const errorMember = new ProjectMember(input);
+          errorMember.addError('affiliation', error);
+          return errorMember;
+        }
+        input.affiliationId = affiliationId;
 
-    // update an existing ProjectMember
-    updateProjectMember: async (_, { input }, context) => {
-      const reference = 'updateProjectMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const member = await ProjectMember.findById(reference, context, input.projectMemberId);
-          if (isNullOrUndefined(member)) {
-            throw NotFoundError();
+        if (await hasPermissionOnProject(context, project)) {
+          const newMember = new ProjectMember(input);
+          const created = await newMember.create(context, project.id);
+
+          if (isNullOrUndefined(created?.id)) {
+            // A null was returned so add a generic error and return it
+            if (isNullOrUndefined(newMember.errors['general'])) {
+              newMember.addError('general', 'Unable to create Member');
+            }
+            return newMember;
           }
 
-          // Fetch the project and run a permission check
-          const project = await Project.findById(reference, context, member.projectId);
-          if (isNullOrUndefined(project)) {
-            throw NotFoundError();
-          }
-
-
-          const { affiliationId, error } = await resolveAffiliation(reference, context, input, context.token.id);
-          if (error) {
-            const errorMember = new ProjectMember(input);
-            errorMember.addError('affiliationId', error);
-            return errorMember;
-          }
-          input.affiliationId = affiliationId;
-
-          if (await hasPermissionOnProject(context, project)) {
-            const toUpdate = new ProjectMember(input);
-            toUpdate.projectId = member?.projectId;
-            toUpdate.id = member?.id;
-            const updated = await toUpdate.update(context);
-
-            if (updated && !updated.hasErrors()) {
-              const associationErrors = [];
-              // Fetch all of the current Roles associated with this Contirbutor
-              const roles = await MemberRole.findByProjectMemberId(reference, context, member.id);
-              const currentRoleids = roles ? roles.map((d) => d.id) : [];
-
-              // Use the helper function to determine which Roles to keep
-              const {
-                idsToBeRemoved,
-                idsToBeSaved
-              } = MemberRole.reconcileAssociationIds(
-                currentRoleids,
-                input.memberRoleIds
-              );
-
-              const removeErrors = [];
-              // Delete any Role associations that were removed
-              for (const id of idsToBeRemoved) {
-                const role = await MemberRole.findById(reference, context, id as number);
-                if (role) {
-                  const wasRemoved = role.removeFromProjectMember(context, updated.id);
-                  if (!wasRemoved) {
-                    removeErrors.push(role.label);
-                  }
-                }
-              }
-              // If any failed to be removed, then add an error to the ProjectMember
-              if (removeErrors.length > 0) {
-                associationErrors.push(`unable to remove roles: ${removeErrors.join(', ')}`);
-              }
-
+          // If any MemberRole were specified and there were no errors creating the record
+          if (Array.isArray(input.memberRoleIds)) {
+            if (created && !created.hasErrors()) {
               const addErrors = [];
-              // Add any new Role associations
-              for (const id of idsToBeSaved) {
-                const role = await MemberRole.findById(reference, context, id as number);
+              // Add any memberRole associations
+              for (const id of input.memberRoleIds) {
+                const role = await MemberRole.findById(reference, context, id);
                 if (role) {
-                  const wasAdded = role.addToProjectMember(context, updated.id);
+                  const wasAdded = await role.addToProjectMember(context, created.id);
                   if (!wasAdded) {
                     addErrors.push(role.label);
                   }
@@ -233,271 +150,355 @@ export const resolvers: Resolvers = {
               }
               // If any failed to be added, then add an error to the ProjectMember
               if (addErrors.length > 0) {
-                associationErrors.push(`unable to assign roles: ${addErrors.join(', ')}`);
+                created.addError('memberRoles', `Created but unable to assign roles: ${addErrors.join(', ')}`);
               }
+            }
+          } else {
+            // Since no roles were provided, we will default to one
+            const role = await MemberRole.defaultRole(context, reference);
+            await role.addToProjectMember(context, created.id);
+          }
 
-              if (associationErrors.length > 0) {
-                updated.addError('memberRoles', `Updated but ${associationErrors.join(', ')}`);
-              }
+          return created;
+        }
+        throw ForbiddenError();
+      }
+    ),
 
-              if (!updated.hasErrors()) {
-                const plans = await Plan.findByProjectId(reference, context, member.projectId);
-                for (const plan of plans) {
-                  // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-                  await handleAsyncUpdates(reference, context, plan, project);
+    // update an existing ProjectMember
+    updateProjectMember: authenticatedResolver(
+      'updateProjectMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { input }: MutationUpdateProjectMemberArgs,
+        context: MyContext
+      ): Promise<ProjectMember> => {
+        const reference = 'updateProjectMember resolver';
+        const member = await ProjectMember.findById(reference, context, input.projectMemberId);
+        if (isNullOrUndefined(member)) {
+          throw NotFoundError();
+        }
+
+        // Fetch the project and run a permission check
+        const project = await Project.findById(reference, context, member.projectId);
+        if (isNullOrUndefined(project)) {
+          throw NotFoundError();
+        }
+
+        const { affiliationId, error } = await resolveAffiliation(reference, context, input, context.token.id);
+        if (error) {
+          const errorMember = new ProjectMember(input);
+          errorMember.addError('affiliationId', error);
+          return errorMember;
+        }
+        input.affiliationId = affiliationId;
+
+        if (await hasPermissionOnProject(context, project)) {
+          const toUpdate = new ProjectMember(input);
+          toUpdate.projectId = member?.projectId;
+          toUpdate.id = member?.id;
+          const updated = await toUpdate.update(context);
+
+          if (updated && !updated.hasErrors()) {
+            const associationErrors = [];
+            // Fetch all of the current Roles associated with this Contirbutor
+            const roles = await MemberRole.findByProjectMemberId(reference, context, member.id);
+            const currentRoleids = roles ? roles.map((d) => d.id) : [];
+
+            // Use the helper function to determine which Roles to keep
+            const {
+              idsToBeRemoved,
+              idsToBeSaved
+            } = MemberRole.reconcileAssociationIds(
+              currentRoleids,
+              input.memberRoleIds
+            );
+
+            const removeErrors = [];
+            // Delete any Role associations that were removed
+            for (const id of idsToBeRemoved) {
+              const role = await MemberRole.findById(reference, context, id as number);
+              if (role) {
+                const wasRemoved = role.removeFromProjectMember(context, updated.id);
+                if (!wasRemoved) {
+                  removeErrors.push(role.label);
                 }
               }
-
-              // Reload since the roles may have changed
-              return updated.hasErrors() ? updated : await ProjectMember.findById(reference, context, member.id);
             }
-            // Otherwise there were errors so return the object with errors
-            return updated;
-          }
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
+            // If any failed to be removed, then add an error to the ProjectMember
+            if (removeErrors.length > 0) {
+              associationErrors.push(`unable to remove roles: ${removeErrors.join(', ')}`);
+            }
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
-      }
-    },
+            const addErrors = [];
+            // Add any new Role associations
+            for (const id of idsToBeSaved) {
+              const role = await MemberRole.findById(reference, context, id as number);
+              if (role) {
+                const wasAdded = role.addToProjectMember(context, updated.id);
+                if (!wasAdded) {
+                  addErrors.push(role.label);
+                }
+              }
+            }
+            // If any failed to be added, then add an error to the ProjectMember
+            if (addErrors.length > 0) {
+              associationErrors.push(`unable to assign roles: ${addErrors.join(', ')}`);
+            }
 
-    // delete an existing ProjectMember
-    removeProjectMember: async (_, { projectMemberId }, context) => {
-      const reference = 'removeProjectMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const member = await ProjectMember.findById(reference, context, projectMemberId);
-          if (isNullOrUndefined(member)) {
-            throw NotFoundError();
-          }
+            if (associationErrors.length > 0) {
+              updated.addError('memberRoles', `Updated but ${associationErrors.join(', ')}`);
+            }
 
-          // Fetch the project and run a permission check
-          const project = await Project.findById(reference, context, member.projectId);
-          if (isNullOrUndefined(project)) {
-            throw NotFoundError();
-          }
-
-          if (await hasPermissionOnProject(context, project)) {
-            // Any related memberRoles will be automatically deleted within the DB
-            const removed = await member.delete(context);
-            if (removed && !removed.hasErrors()) {
+            if (!updated.hasErrors()) {
               const plans = await Plan.findByProjectId(reference, context, member.projectId);
               for (const plan of plans) {
                 // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
                 await handleAsyncUpdates(reference, context, plan, project);
               }
             }
-            return removed;
+
+            // Reload since the roles may have changed
+            return updated.hasErrors() ? updated : await ProjectMember.findById(reference, context, member.id);
           }
+          // Otherwise there were errors so return the object with errors
+          return updated;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
-    //Add a Member to a Plan
-    addPlanMember: async (_, { planId, projectMemberId, roleIds }, context: MyContext): Promise<PlanMember> => {
-      const reference = 'addPlanMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (isNullOrUndefined(plan)) {
-            throw NotFoundError();
-          }
+    // delete an existing ProjectMember
+    removeProjectMember: authenticatedResolver(
+      'removeProjectMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { projectMemberId }: MutationRemoveProjectMemberArgs,
+        context: MyContext
+      ): Promise<ProjectMember> => {
+        const reference = 'removeProjectMember resolver';
+        const member = await ProjectMember.findById(reference, context, projectMemberId);
+        if (isNullOrUndefined(member)) {
+          throw NotFoundError();
+        }
 
-          const projectMember = await ProjectMember.findById(reference, context, projectMemberId);
-          if (isNullOrUndefined(projectMember)) {
-            throw NotFoundError();
-          }
+        // Fetch the project and run a permission check
+        const project = await Project.findById(reference, context, member.projectId);
+        if (isNullOrUndefined(project)) {
+          throw NotFoundError();
+        }
 
-          let roles = roleIds ?? [];
-          // If no roles were passed in then use whatever is currently set on the ProjectMember
-          if (roles.length === 0) {
-            // For now, planMember roles will match the projectMember roles
-            const currentProjectRoles = await MemberRole.findByProjectMemberId(reference, context, projectMemberId);
-            roles = currentProjectRoles ? currentProjectRoles.map((d) => d.id) : [];
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-            const newPlanMember = new PlanMember({ planId, projectMemberId, memberRoleIds: roles });
-            const created = await newPlanMember.create(context);
-
-            if (isNullOrUndefined(created?.id)) {
-              // A null was returned so add a generic error and return it
-              if (isNullOrUndefined(newPlanMember.errors['general'])) {
-                newPlanMember.addError('general', 'Unable to create PlanMember');
-              }
-              return newPlanMember;
-            }
-
-            // If any memberRole were specified and there were no errors creating the record
-            if (Array.isArray(roles)) {
-              if (created && !created.hasErrors()) {
-                const addErrors = [];
-                // Add any MemberRole associations
-                for (const id of roles) {
-                  const role = await MemberRole.findById(reference, context, id);
-                  if (role) {
-                    const wasAdded = await role.addToPlanMember(context, created.id);
-                    if (!wasAdded) {
-                      addErrors.push(role.label);
-                    }
-                  }
-                }
-                // If any failed to be added, then add an error to the PlanMember
-                if (addErrors.length > 0) {
-                  created.addError('memberRoles', `Created but unable to assign roles: ${addErrors.join(', ')}`);
-                }
-              }
-            }
-
-            // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-            // asynchronously so we don't block the Apollo thread
-            if (created && !created.hasErrors()) {
+        if (await hasPermissionOnProject(context, project)) {
+          // Any related memberRoles will be automatically deleted within the DB
+          const removed = await member.delete(context);
+          if (removed && !removed.hasErrors()) {
+            const plans = await Plan.findByProjectId(reference, context, member.projectId);
+            for (const plan of plans) {
+              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
               await handleAsyncUpdates(reference, context, plan, project);
             }
-
-            return created;
           }
+          return removed;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
-    // update an existing PlanMember
-    updatePlanMember: async (_, { planId, planMemberId, memberRoleIds, isPrimaryContact }, context) => {
-      const reference = 'updatePlanMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const member = await PlanMember.findById(reference, context, planMemberId);
-          if (isNullOrUndefined(member)) {
-            throw NotFoundError();
-          }
+    //Add a Member to a Plan
+    addPlanMember: authenticatedResolver(
+      'addPlanMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { planId, projectMemberId, roleIds }: MutationAddPlanMemberArgs,
+        context: MyContext
+      ): Promise<PlanMember> => {
+        const reference = 'addPlanMember resolver';
+        const plan = await Plan.findById(reference, context, planId);
+        if (isNullOrUndefined(plan)) {
+          throw NotFoundError();
+        }
 
-          const plan = await Plan.findById(reference, context, member?.planId);
-          if (isNullOrUndefined(plan)) {
-            throw NotFoundError();
-          }
-          const project = await Project.findById(reference, context, plan.projectId);
-          const hasPermission = await hasPermissionOnProject(context, project);
+        const projectMember = await ProjectMember.findById(reference, context, projectMemberId);
+        if (isNullOrUndefined(projectMember)) {
+          throw NotFoundError();
+        }
 
-          if (hasPermission) {
-            // Fetch current roles
-            const roles = await MemberRole.findByPlanMemberId(reference, context, planMemberId);
-            const currentRoleIds = roles ? roles.map((d) => d.id) : [];
+        let roles = roleIds ?? [];
+        // If no roles were passed in then use whatever is currently set on the ProjectMember
+        if (roles.length === 0) {
+          // For now, planMember roles will match the projectMember roles
+          const currentProjectRoles = await MemberRole.findByProjectMemberId(reference, context, projectMemberId);
+          roles = currentProjectRoles ? currentProjectRoles.map((d) => d.id) : [];
+        }
 
-            // Update roles using the helper function
-            const { updatedRoleIds, errors } = await updateMemberRoles(
-              reference,
-              context,
-              member.id,
-              currentRoleIds,
-              memberRoleIds
-            );
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project)) {
+          const newPlanMember = new PlanMember({ planId, projectMemberId, memberRoleIds: roles });
+          const created = await newPlanMember.create(context);
 
-            if (errors.length > 0) {
-              member.addError('memberRoles', `Updated but ${errors.join(', ')}`);
+          if (isNullOrUndefined(created?.id)) {
+            // A null was returned so add a generic error and return it
+            if (isNullOrUndefined(newPlanMember.errors['general'])) {
+              newPlanMember.addError('general', 'Unable to create PlanMember');
             }
+            return newPlanMember;
+          }
 
-            // Create a new instance of PlanMember and set the updated values
-            const toUpdate = new PlanMember({
-              id: planMemberId,
-              planId: planId,
-              projectMemberId: member.projectMemberId,
-              isPrimaryContact,
-              memberRoleIds: updatedRoleIds ?? currentRoleIds,
-            });
-
-            //update the PlanMember with new instance
-            const updatedPlan = await toUpdate.update(context);
-
-            // Make updates for isPrimaryContact
-            if (updatedPlan && !updatedPlan.hasErrors()) {
-              if (isPrimaryContact === true) {
-                // Get all members for the plan
-                const allMembers = await PlanMember.findByPlanId(reference, context, planId);
-
-                // Set isPrimaryContact to false for all other members
-                for (const member of allMembers) {
-                  if (member.id !== planMemberId) {
-                    member.isPrimaryContact = false;
-                    // Fetch current roles
-                    const roles = await MemberRole.findByPlanMemberId(reference, context, member.id);
-                    const roleIds = roles ? roles.map((d) => d.id) : [];
-                    member.memberRoleIds = roleIds;
-                    await member.update(context);
+          // If any memberRole were specified and there were no errors creating the record
+          if (Array.isArray(roles)) {
+            if (created && !created.hasErrors()) {
+              const addErrors = [];
+              // Add any MemberRole associations
+              for (const id of roles) {
+                const role = await MemberRole.findById(reference, context, id);
+                if (role) {
+                  const wasAdded = await role.addToPlanMember(context, created.id);
+                  if (!wasAdded) {
+                    addErrors.push(role.label);
                   }
                 }
               }
+              // If any failed to be added, then add an error to the PlanMember
+              if (addErrors.length > 0) {
+                created.addError('memberRoles', `Created but unable to assign roles: ${addErrors.join(', ')}`);
+              }
+            }
+          }
 
-              const plan = await Plan.findById(reference, context, planId);
-              if (member && !member.hasErrors()) {
-                // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-                await handleAsyncUpdates(reference, context, plan, project);
+          // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+          // asynchronously so we don't block the Apollo thread
+          if (created && !created.hasErrors()) {
+            await handleAsyncUpdates(reference, context, plan, project);
+          }
+
+          return created;
+        }
+        throw ForbiddenError();
+      }
+    ),
+
+    // update an existing PlanMember
+    updatePlanMember: authenticatedResolver(
+      'updatePlanMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { planId, planMemberId, memberRoleIds, isPrimaryContact }: MutationUpdatePlanMemberArgs,
+        context: MyContext
+      ): Promise<PlanMember> => {
+        const reference = 'updatePlanMember resolver';
+        const member = await PlanMember.findById(reference, context, planMemberId);
+        if (isNullOrUndefined(member)) {
+          throw NotFoundError();
+        }
+
+        const plan = await Plan.findById(reference, context, member?.planId);
+        if (isNullOrUndefined(plan)) {
+          throw NotFoundError();
+        }
+        const project = await Project.findById(reference, context, plan.projectId);
+        const hasPermission = await hasPermissionOnProject(context, project);
+
+        if (hasPermission) {
+          // Fetch current roles
+          const roles = await MemberRole.findByPlanMemberId(reference, context, planMemberId);
+          const currentRoleIds = roles ? roles.map((d) => d.id) : [];
+
+          // Update roles using the helper function
+          const { updatedRoleIds, errors } = await updateMemberRoles(
+            reference,
+            context,
+            member.id,
+            currentRoleIds,
+            memberRoleIds
+          );
+
+          if (errors.length > 0) {
+            member.addError('memberRoles', `Updated but ${errors.join(', ')}`);
+          }
+
+          // Create a new instance of PlanMember and set the updated values
+          const toUpdate = new PlanMember({
+            id: planMemberId,
+            planId: planId,
+            projectMemberId: member.projectMemberId,
+            isPrimaryContact,
+            memberRoleIds: updatedRoleIds ?? currentRoleIds,
+          });
+
+          //update the PlanMember with new instance
+          const updatedPlan = await toUpdate.update(context);
+
+          // Make updates for isPrimaryContact
+          if (updatedPlan && !updatedPlan.hasErrors()) {
+            if (isPrimaryContact === true) {
+              // Get all members for the plan
+              const allMembers = await PlanMember.findByPlanId(reference, context, planId);
+
+              // Set isPrimaryContact to false for all other members
+              for (const member of allMembers) {
+                if (member.id !== planMemberId) {
+                  member.isPrimaryContact = false;
+                  // Fetch current roles
+                  const roles = await MemberRole.findByPlanMemberId(reference, context, member.id);
+                  const roleIds = roles ? roles.map((d) => d.id) : [];
+                  member.memberRoleIds = roleIds;
+                  await member.update(context);
+                }
               }
             }
 
-            return member.hasErrors() ? member : await PlanMember.findById(reference, context, member.id);
+            const plan = await Plan.findById(reference, context, planId);
+            if (member && !member.hasErrors()) {
+              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+              await handleAsyncUpdates(reference, context, plan, project);
+            }
           }
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+          return member.hasErrors() ? member : await PlanMember.findById(reference, context, member.id);
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // delete an existing PlanMember
-    removePlanMember: async (_, { planMemberId }, context) => {
-      const reference = 'removePlanMember resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const member = await PlanMember.findById(reference, context, planMemberId);
-          if (isNullOrUndefined(member)) {
-            throw NotFoundError();
-          }
-
-          // Fetch the plan and run a permission check
-          const plan = await Plan.findById(reference, context, member.planId);
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-            // Any related MemberRoles will be automatically deleted within the DB
-            const removed = await member.delete(context);
-
-            if (removed && !removed.hasErrors()) {
-              const plan = await Plan.findById(reference, context, member.planId);
-              if (plan) {
-                // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
-                await handleAsyncUpdates(reference, context, plan, project);
-              }
-            }
-            return removed;
-          }
+    removePlanMember: authenticatedResolver(
+      'removePlanMember resolver',
+      UserRole.RESEARCHER,
+      async (
+        _: Record<PropertyKey, never>,
+        { planMemberId }: MutationRemovePlanMemberArgs,
+        context: MyContext
+      ): Promise<PlanMember> => {
+        const reference = 'removePlanMember resolver';
+        const member = await PlanMember.findById(reference, context, planMemberId);
+        if (isNullOrUndefined(member)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        // Fetch the plan and run a permission check
+        const plan = await Plan.findById(reference, context, member.planId);
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project)) {
+          // Any related MemberRoles will be automatically deleted within the DB
+          const removed = await member.delete(context);
+
+          if (removed && !removed.hasErrors()) {
+            const plan = await Plan.findById(reference, context, member.planId);
+            if (plan) {
+              // Handle OpenSearch index update and maDMP JSON versioning in Dynamo
+              await handleAsyncUpdates(reference, context, plan, project);
+            }
+          }
+          return removed;
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
   },
 
   ProjectMember: {

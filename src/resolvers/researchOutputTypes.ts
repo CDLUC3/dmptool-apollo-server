@@ -3,14 +3,9 @@ import { prepareObjectForLogs } from '../logger.js';
 import { Resolvers } from "../types.js";
 import { ResearchOutputType } from "../models/ResearchOutputType.js";
 import { MyContext } from '../context.js';
-import { isSuperAdmin } from '../services/authService.js';
-import {
-  AuthenticationError,
-  ForbiddenError,
-  InternalServerError,
-  NotFoundError
-} from '../utils/graphQLErrors.js';
-import { GraphQLError } from 'graphql';
+import { UserRole } from '../models/User.js';
+import { authenticatedResolver } from '../services/authService.js';
+import { InternalServerError, NotFoundError } from '../utils/graphQLErrors.js';
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
 
 export const resolvers: Resolvers = {
@@ -52,66 +47,42 @@ export const resolvers: Resolvers = {
 
   Mutation: {
     // add a new ResearchOutputType
-    addResearchOutputType: async (_, { name, description }, context) => {
-      const reference = 'addResearchOutputType resolver';
-      try {
-        // If the current user is a superAdmin or an Admin and this is their Affiliation
-        if (isSuperAdmin(context.token)) {
-          const outputType = new ResearchOutputType({ name, description });
-          return await outputType.create(context);
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    addResearchOutputType: authenticatedResolver(
+      'addResearchOutputType resolver',
+      UserRole.SUPERADMIN,
+      async (_, { name, description }, context: MyContext) => {
+        const outputType = new ResearchOutputType({ name, description });
+        return await outputType.create(context);
       }
-    },
+    ),
 
     // update an existing ResearchOutputType
-    updateResearchOutputType: async (_, { id, name, description }, context) => {
-      const reference = 'updateResearchOutputType resolver';
-      try {
-        // If the current user is a superAdmin or an Admin and this is their Affiliation
-        if (isSuperAdmin(context.token)) {
-          const outputType = await ResearchOutputType.findById(reference, context, id);
+    updateResearchOutputType: authenticatedResolver(
+      'updateResearchOutputType resolver',
+      UserRole.SUPERADMIN,
+      async (_, { id, name, description }, context: MyContext) => {
+        const outputType = await ResearchOutputType.findById('updateResearchOutputType resolver', context, id);
 
-          if (isNullOrUndefined(outputType)) {
-            throw NotFoundError();
-          }
-
-          outputType.name = name;
-          outputType.description = description;
-          return outputType.update(context);
+        if (isNullOrUndefined(outputType)) {
+          throw NotFoundError();
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        outputType.name = name;
+        outputType.description = description;
+        return outputType.update(context);
       }
-    },
+    ),
 
     // remove a ResearchOutputType
-    removeResearchOutputType: async (_, { id }, context) => {
-      const reference = 'removeResearchOutputType resolver';
-      const original = await ResearchOutputType.findById(reference, context, id);
-      try {
-        // If the current user is a superAdmin or an Admin and this is their Affiliation
-        if (isSuperAdmin(context.token)) {
-          await original.delete(context);
-          return original;
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    removeResearchOutputType: authenticatedResolver(
+      'removeResearchOutputType resolver',
+      UserRole.SUPERADMIN,
+      async (_, { id }, context: MyContext) => {
+        const original = await ResearchOutputType.findById('removeResearchOutputType resolver', context, id);
+        await original.delete(context);
+        return original;
       }
-    },
+    ),
   },
 
   ResearchOutputType: {

@@ -402,6 +402,7 @@ export class OrcidAPI extends RESTDataSource {
     );
     // Convert the plan into a work for ORCID
     const work: OrcidSchemaWork = this.planToWork(plan, members);
+    context.logger.debug(prepareObjectForLogs(work), 'Generating work for the ORCID record');
 
     // See if the work is already present in the user's ORCID record by
     // checking for overlapping external IDs
@@ -412,6 +413,7 @@ export class OrcidAPI extends RESTDataSource {
       await this.put(
         this.recordUrl(orcid, 'work', existingPutCode),
         { body: JSON.stringify(work) });
+      context.logger.debug({ planId, orcid }, 'Updated work on the ORCID record');
       return true;
     }
 
@@ -420,6 +422,7 @@ export class OrcidAPI extends RESTDataSource {
       this.recordUrl(orcid, 'work'),
       { body: JSON.stringify(work) }
     );
+    context.logger.debug({ planId, orcid }, 'Added work to the ORCID record');
     return true;
   }
 
@@ -427,7 +430,6 @@ export class OrcidAPI extends RESTDataSource {
    * Lookup existing works and return a matching put-code when the external IDs overlap.
    *
    * @param orcid - The ORCID iD of the user.
-   * @param accessToken - The access token for the user.
    * @param work - The work to check for existing matches.
    * @returns A promise that resolves to the put-code of a matching work, or undefined if none found.
    * @throws {OrcidApiError} If the request fails or the response is invalid.
@@ -437,8 +439,13 @@ export class OrcidAPI extends RESTDataSource {
     const requestedIds: Set<string> = this.externalIdKeys(work);
     if (requestedIds.size === 0) return undefined;
 
+console.log(`Checking for existing works with external IDs: ${[...requestedIds].join(', ')}`);
+
     // Fetch the user's works and check for any existing work with overlapping external IDs
     const payload: unknown = await this.get(this.recordUrl(orcid, 'works'));
+
+console.log(`Found ${JSON.stringify(payload)}`);
+
     if (!payload || typeof payload !== 'object') return undefined;
 
     const groups: unknown[] = Array.isArray((payload as Record<string, unknown>).group)

@@ -2,6 +2,12 @@
 
 ## v0.1.0
 
+### Updated
+- Updated older resolvers that did their own authentication/authorization boilerplate to use `authenticatedResolver` (users, projects, collaborators, members, feedback, fundings, related works, repositories, licenses, metadata standards, guidance, tags, member roles, research domains/output types, questions, sections, templates, versioned templates/questions/sections, answers, affiliation `guidanceGroups`). Unauthenticated callers now get `UNAUTHENTICATED` before any lookup, and unexpected errors return `Something went wrong`. Added specs for resolvers that had none. No schema changes.
+
+### Fixed
+- `addGuidanceGroup` now requires ADMIN or SUPERADMIN (previously any authenticated user). Fixed `addMemberRole`/`updateMemberRole` SQL (placeholder count, stray `)`, `uri` column name, `createdById`/`modifiedById`). `projectImport` no longer converts NotFound/Forbidden errors into an internal server error.
+
 ### Added
 - Added `maskEmail`, `resolveEmail` helpers (`src/utils/emailMasking.ts`) and chained `email` resolvers for every email field in the GraphQL schema (`User`, `UserSummary`, `UserEmail`, `ProjectMember`, `ExternalMember`, `ProjectCollaborator`, `TemplateCollaborator`, `CollaboratorSearchResult`, `Affiliation.contactEmail` and `Affiliation.feedbackEmails`). Unauthenticated callers now receive masked emails such as `r*****n@example.com`. No schema changes, but the UI and `dmptool-api` will see masked values on any public (unauthenticated) query that returns emails.
 - Added a minimal `UserSummary` GraphQL type (`id`, `givenName`, `surName`, `role`, `affiliation`, `email`) and use it in place of `User` for every chained resolver (`planCreator`, `createdBy`, `invitedBy`, `modifiedBy`, `versionedBy`, `requestedBy`, `completedBy`, comment `user`, collaborator `user`, `PlanGuidance.user` and `Template.admins`). This closes a hole where a caller could traverse `plans { planCreator { plans { ... } } }` to reach plans they are not authorized to view. **GraphQL schema change:** those fields no longer return `User`, so queries selecting other `User` fields (e.g. `plans`, `orcid`, `emails`) on them must be updated. Also added the missing `PlanGuidance.user` resolver.

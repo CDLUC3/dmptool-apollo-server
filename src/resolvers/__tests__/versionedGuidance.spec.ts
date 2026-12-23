@@ -15,6 +15,7 @@ const { buildMockContextWithToken } = await import('../../__mocks__/context.js')
 const { logger } = await import('../../logger.js');
 const { resolvers } = await import('../versionedGuidance.js');
 const { GuidanceGroup } = await import('../../models/GuidanceGroup.js');
+const { VersionedGuidance } = await import('../../models/VersionedGuidance.js');
 
 // The chained resolvers, called directly with the parent they are given
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,5 +47,39 @@ describe('VersionedGuidanceGroup chained resolvers', () => {
 
     expect(result).toBe(group);
     expect(findById).toHaveBeenCalledWith(expect.any(String), context, 12);
+  });
+});
+
+describe('VersionedGuidance queries', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const query = resolvers.Query as any;
+
+  it('bestPracticeGuidance throws an AuthenticationError without a token', async () => {
+    context.token = null;
+    await expect(query.bestPracticeGuidance(null, { tagIds: [1] }, context, null))
+      .rejects.toMatchObject({ extensions: { code: 'UNAUTHENTICATED' } });
+  });
+
+  it('bestPracticeGuidance returns the guidance for a logged in user', async () => {
+    const expected = [new VersionedGuidance({ id: 1 })];
+    jest.spyOn(VersionedGuidance, 'findBestPracticeByTagIds').mockResolvedValue(expected);
+    await expect(query.bestPracticeGuidance(null, { tagIds: [1] }, context, null)).resolves.toBe(expected);
+  });
+
+  it('versionedGuidance throws an AuthenticationError without a token', async () => {
+    context.token = null;
+    await expect(query.versionedGuidance(null, { affiliationId: 'a', tagIds: [1] }, context, null))
+      .rejects.toMatchObject({ extensions: { code: 'UNAUTHENTICATED' } });
+  });
+
+  it('versionedGuidance returns the guidance for a logged in user', async () => {
+    const expected = [new VersionedGuidance({ id: 1 })];
+    jest.spyOn(VersionedGuidance, 'findByAffiliationAndTagIds').mockResolvedValue(expected);
+    await expect(query.versionedGuidance(null, { affiliationId: 'a', tagIds: [1] }, context, null)).resolves.toBe(expected);
+  });
+
+  it('converts unexpected errors into an InternalServerError', async () => {
+    jest.spyOn(VersionedGuidance, 'findBestPracticeByTagIds').mockRejectedValue(new Error('boom'));
+    await expect(query.bestPracticeGuidance(null, { tagIds: [1] }, context, null)).rejects.toThrow('Something went wrong');
   });
 });

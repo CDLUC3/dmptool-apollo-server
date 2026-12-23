@@ -6,7 +6,6 @@ import { Section } from "../models/Section.js";
 import { Tag } from "../models/Tag.js";
 import { VersionedTemplate } from "../models/VersionedTemplate.js";
 import {
-  AuthenticationError,
   ForbiddenError,
   InternalServerError,
   NotFoundError
@@ -16,7 +15,8 @@ import { prepareObjectForLogs } from "../logger.js";
 import { GraphQLError } from "graphql";
 import { PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
-import { isAuthorized } from "../services/authService.js";
+import { authenticatedResolver } from "../services/authService.js";
+import { UserRole } from "../models/User.js";
 import { VersionedCustomQuestion } from "../models/VersionedCustomQuestion.js";
 
 export const resolvers: Resolvers = {
@@ -52,32 +52,23 @@ export const resolvers: Resolvers = {
       }
     },
     // Get a specific VersionedSection
-    publishedSection: async (_, { versionedSectionId }, context: MyContext): Promise<VersionedSection> => {
-      const reference = 'publishedSection resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          return await VersionedSection.findById(reference, context, versionedSectionId);
-        }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    publishedSection: authenticatedResolver(
+      'publishedSection resolver',
+      UserRole.RESEARCHER,
+      async (_, { versionedSectionId }, context: MyContext): Promise<VersionedSection> => {
+        return await VersionedSection.findById('publishedSection resolver', context, versionedSectionId);
       }
-    },
+    ),
     // Get published, custom section
-    publishedCustomSection: async (
-      _,
-      { customSectionId, planId },
-      context: MyContext
-    ): Promise<VersionedCustomSection> => {
-      const reference = 'publishedCustomSection resolver';
-      try {
-        if (!isAuthorized(context.token)) {
-          throw context?.token ? ForbiddenError() : AuthenticationError();
-        }
-
+    publishedCustomSection: authenticatedResolver(
+      'publishedCustomSection resolver',
+      UserRole.RESEARCHER,
+      async (
+        _,
+        { customSectionId, planId },
+        context: MyContext
+      ): Promise<VersionedCustomSection> => {
+        const reference = 'publishedCustomSection resolver';
         const affiliationId = context.token.affiliationId;
         if (!affiliationId) throw ForbiddenError();
 
@@ -93,12 +84,8 @@ export const resolvers: Resolvers = {
         }
 
         return result;
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
       }
-    }
+    )
   },
 
 

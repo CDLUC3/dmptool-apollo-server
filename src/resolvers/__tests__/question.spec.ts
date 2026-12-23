@@ -19,8 +19,9 @@ jest.unstable_mockModule('../../datasources/cache.js', () => ({
 }));
 
 // Register mocks FIRST, before any dynamic imports
+const actualAuthService = await import('../../services/authService.js');
 jest.unstable_mockModule('../../services/authService.js', () => ({
-  authenticatedResolver: jest.fn((ref, level, resolver) => resolver),
+  authenticatedResolver: actualAuthService.authenticatedResolver,
   isAuthorized: (token) => {
     return token != null && token.id != null;
   },

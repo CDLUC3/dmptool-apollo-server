@@ -1,14 +1,10 @@
-import { GraphQLError } from "graphql";
 import { MyContext } from "../context.js";
 import { Plan } from "../models/Plan.js";
-import { prepareObjectForLogs } from "../logger.js";
 import {
-  AuthenticationError,
   ForbiddenError,
-  InternalServerError,
   NotFoundError
 } from "../utils/graphQLErrors.js";
-import { authenticatedResolver, isAuthorized } from "../services/authService.js";
+import { authenticatedResolver } from "../services/authService.js";
 import { sendProjectCollaboratorsCommentsAddedEmail } from '../services/emailService.js';
 import { canDeleteComment } from "../services/commentPermissions.js";
 import { MutationAddAnswerArgs, MutationUpdateAnswerArgs, Resolvers } from "../types.js";
@@ -29,62 +25,54 @@ import { canCurrentUserEditPlanAnswers, handleAsyncUpdates } from "../services/p
 export const resolvers: Resolvers = {
   Query: {
     // return all of the answers for the given plan
-    answers: async (_, { planId, versionedSectionId }, context: MyContext): Promise<Answer[]> => {
-      const reference = 'planSectionAnswers resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (!plan) {
-            throw NotFoundError(`Plan with ID ${planId} not found`);
-          }
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project)) {
-            return await Answer.findByPlanIdAndVersionedSectionId(reference, context, planId, versionedSectionId);
-          }
+    answers: authenticatedResolver(
+      'planSectionAnswers resolver',
+      UserRole.RESEARCHER,
+      async (_, { planId, versionedSectionId }, context: MyContext): Promise<Answer[]> => {
+        const reference = 'planSectionAnswers resolver';
+        const plan = await Plan.findById(reference, context, planId);
+        if (!plan) {
+          throw NotFoundError(`Plan with ID ${planId} not found`);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project)) {
+          return await Answer.findByPlanIdAndVersionedSectionId(reference, context, planId, versionedSectionId);
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // return the answer for the given versionedQuestionId
-    answerByVersionedQuestionId: async (_, { planId, versionedQuestionId, versionedCustomQuestionId }, context: MyContext): Promise<Answer> => {
-      const reference = 'answerByVersionedQuestionId resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const plan = await Plan.findById(reference, context, planId);
-          if (!plan) {
-            throw NotFoundError(`Plan with ID ${planId} not found`);
-          }
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            if (versionedCustomQuestionId) {
-              return await Answer.findByPlanIdAndVersionedCustomQuestionId(
-                reference, context, planId, versionedCustomQuestionId
-              );
-            }
-            return await Answer.findByPlanIdAndVersionedQuestionId(
-              reference, context, planId, versionedQuestionId
+    answerByVersionedQuestionId: authenticatedResolver(
+      'answerByVersionedQuestionId resolver',
+      UserRole.RESEARCHER,
+      async (_, { planId, versionedQuestionId, versionedCustomQuestionId }, context: MyContext): Promise<Answer> => {
+        const reference = 'answerByVersionedQuestionId resolver';
+        const plan = await Plan.findById(reference, context, planId);
+        if (!plan) {
+          throw NotFoundError(`Plan with ID ${planId} not found`);
+        }
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          if (versionedCustomQuestionId) {
+            return await Answer.findByPlanIdAndVersionedCustomQuestionId(
+              reference, context, planId, versionedCustomQuestionId
             );
           }
+          return await Answer.findByPlanIdAndVersionedQuestionId(
+            reference, context, planId, versionedQuestionId
+          );
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // Find the answer by its answerId
-    answer: async (_, { answerId }, context: MyContext): Promise<Answer> => {
-      const reference = 'plan resolver';
-      try {
+    answer: authenticatedResolver(
+      'plan resolver',
+      UserRole.RESEARCHER,
+      async (_, { answerId }, context: MyContext): Promise<Answer> => {
+        const reference = 'plan resolver';
         const answer = await Answer.findById(reference, context, answerId);
         if (!answer) {
           throw NotFoundError(`Answer with ID: ${answerId} not found`);
@@ -96,14 +84,9 @@ export const resolvers: Resolvers = {
         if (project && await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
           return await Answer.findById(reference, context, answerId);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
   },
 
   Mutation: {
@@ -180,132 +163,116 @@ export const resolvers: Resolvers = {
     ),
 
     // Add answer comment
-    addAnswerComment: async (_, { answerId, commentText }, context: MyContext): Promise<AnswerComment> => {
-      const reference = 'addAnswerComment resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const answer = await Answer.findById(reference, context, answerId);
-          if (!answer) {
-            throw NotFoundError(`Answer with ID ${answerId} not found`);
-          }
-          const plan = await Plan.findById(reference, context, answer.planId);
-          if (!plan) {
-            throw NotFoundError(`Plan ${answer.planId} not found`);
-          }
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            // Send out email to project collaborators to let them know that comments were added
-            // Get project collaborators emails, minus the user's own email
-            const collaborators = await ProjectCollaborator.findByProjectId(reference, context, plan.projectId);
-            // Filter out the user's own email if it exists in the collaborators list
-            const collaboratorEmails = collaborators.map(c => c.email).filter(email => email !== context.token.email);
-
-            // Send emails to
-            await sendProjectCollaboratorsCommentsAddedEmail(context, collaboratorEmails);
-
-            //Return answerComment response
-            const answerComment = new AnswerComment({ answerId, commentText });
-            return await answerComment.create(context);
-          }
+    addAnswerComment: authenticatedResolver(
+      'addAnswerComment resolver',
+      UserRole.RESEARCHER,
+      async (_, { answerId, commentText }, context: MyContext): Promise<AnswerComment> => {
+        const reference = 'addAnswerComment resolver';
+        const answer = await Answer.findById(reference, context, answerId);
+        if (!answer) {
+          throw NotFoundError(`Answer with ID ${answerId} not found`);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
+        const plan = await Plan.findById(reference, context, answer.planId);
+        if (!plan) {
+          throw NotFoundError(`Plan ${answer.planId} not found`);
+        }
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          // Send out email to project collaborators to let them know that comments were added
+          // Get project collaborators emails, minus the user's own email
+          const collaborators = await ProjectCollaborator.findByProjectId(reference, context, plan.projectId);
+          // Filter out the user's own email if it exists in the collaborators list
+          const collaboratorEmails = collaborators.map(c => c.email).filter(email => email !== context.token.email);
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+          // Send emails to
+          await sendProjectCollaboratorsCommentsAddedEmail(context, collaboratorEmails);
+
+          //Return answerComment response
+          const answerComment = new AnswerComment({ answerId, commentText });
+          return await answerComment.create(context);
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
     // Update answer comment
-    updateAnswerComment: async (_, { answerCommentId, answerId, commentText }, context: MyContext): Promise<AnswerComment> => {
-      const reference = 'updateAnswerComment resolver';
-      try {
+    updateAnswerComment: authenticatedResolver(
+      'updateAnswerComment resolver',
+      UserRole.RESEARCHER,
+      async (_, { answerCommentId, answerId, commentText }, context: MyContext): Promise<AnswerComment> => {
+        const reference = 'updateAnswerComment resolver';
+        const answer = await Answer.findById(reference, context, answerId);
 
-        if (isAuthorized(context.token)) {
-          const answer = await Answer.findById(reference, context, answerId);
-
-          if (!answer) {
-            throw NotFoundError(`Answer with ID ${answerId} not found`);
-          }
-
-          const plan = await Plan.findById(reference, context, answer.planId);
-          if (!plan) {
-            throw NotFoundError(`Plan ${answer.planId} not found`);
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            const answerComment = await AnswerComment.findById(reference, context, answerCommentId);
-
-            if (!answerComment) {
-              throw NotFoundError(`Answer comment ${answerCommentId} not found`);
-            }
-
-            // Only user who added the comment can update it
-            if (answerComment.createdById === context.token.id) {
-              answerComment.commentText = commentText;
-              return await answerComment.update(context);
-            }
-
-            throw ForbiddenError(`Inadequate permission to update answer comment ${answerComment.id}`)
-
-          }
+        if (!answer) {
+          throw NotFoundError(`Answer with ID ${answerId} not found`);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        const plan = await Plan.findById(reference, context, answer.planId);
+        if (!plan) {
+          throw NotFoundError(`Plan ${answer.planId} not found`);
+        }
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          const answerComment = await AnswerComment.findById(reference, context, answerCommentId);
+
+          if (!answerComment) {
+            throw NotFoundError(`Answer comment ${answerCommentId} not found`);
+          }
+
+          // Only user who added the comment can update it
+          if (answerComment.createdById === context.token.id) {
+            answerComment.commentText = commentText;
+            return await answerComment.update(context);
+          }
+
+          throw ForbiddenError(`Inadequate permission to update answer comment ${answerComment.id}`)
+
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
     // Remove answer comment
-    removeAnswerComment: async (_, { answerCommentId, answerId }, context: MyContext): Promise<AnswerComment> => {
-      const reference = 'removeAnswerComment resolver';
-      try {
-        if (isAuthorized(context.token)) {
-          const answer = await Answer.findById(reference, context, answerId);
+    removeAnswerComment: authenticatedResolver(
+      'removeAnswerComment resolver',
+      UserRole.RESEARCHER,
+      async (_, { answerCommentId, answerId }, context: MyContext): Promise<AnswerComment> => {
+        const reference = 'removeAnswerComment resolver';
+        const answer = await Answer.findById(reference, context, answerId);
 
-          if (!answer) {
-            throw NotFoundError(`Answer with ID ${answerId} not found`);
-          }
-
-          const plan = await Plan.findById(reference, context, answer.planId);
-          if (!plan) {
-            throw NotFoundError(`Plan ${answer.planId} not found`);
-          }
-
-          const project = await Project.findById(reference, context, plan.projectId);
-          if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
-            const answerComment = await AnswerComment.findById(reference, context, answerCommentId);
-
-            if (!answerComment) {
-              throw NotFoundError(`Answer comment ${answerCommentId} not found`);
-            }
-            // Get primaryCollaborator for the project to check permissions against
-            const primaryCollaborator = await ProjectCollaborator.findPrimaryUserByProjectId(reference, context, project.id);
-
-            // A comment can be deleted by the comment creator or a PRIMARY-level collaborator
-            if (canDeleteComment({
-              commentCreatedById: answerComment.createdById,
-              userId: context.token.id,
-              primaryCollaborator
-            })) {
-              return await answerComment.delete(context);
-            }
-
-            throw ForbiddenError(`Inadequate permission to delete answer comment ${answerComment.id}`)
-
-          }
+        if (!answer) {
+          throw NotFoundError(`Answer with ID ${answerId} not found`);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        const plan = await Plan.findById(reference, context, answer.planId);
+        if (!plan) {
+          throw NotFoundError(`Plan ${answer.planId} not found`);
+        }
+
+        const project = await Project.findById(reference, context, plan.projectId);
+        if (await hasPermissionOnProject(context, project, ProjectCollaboratorAccessLevel.COMMENT)) {
+          const answerComment = await AnswerComment.findById(reference, context, answerCommentId);
+
+          if (!answerComment) {
+            throw NotFoundError(`Answer comment ${answerCommentId} not found`);
+          }
+          // Get primaryCollaborator for the project to check permissions against
+          const primaryCollaborator = await ProjectCollaborator.findPrimaryUserByProjectId(reference, context, project.id);
+
+          // A comment can be deleted by the comment creator or a PRIMARY-level collaborator
+          if (canDeleteComment({
+            commentCreatedById: answerComment.createdById,
+            userId: context.token.id,
+            primaryCollaborator
+          })) {
+            return await answerComment.delete(context);
+          }
+
+          throw ForbiddenError(`Inadequate permission to delete answer comment ${answerComment.id}`)
+
+        }
+        throw ForbiddenError();
       }
-    },
+    ),
   },
 
   Answer: {

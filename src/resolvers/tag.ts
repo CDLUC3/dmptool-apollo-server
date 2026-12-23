@@ -3,10 +3,10 @@ import { MyContext } from "../context.js";
 import { Section } from "../models/Section.js";
 import { Tag } from "../models/Tag.js";
 import { hasPermissionOnSection } from "../services/sectionService.js";
-import { isSuperAdmin } from "../services/authService.js";
-import { NotFoundError, ForbiddenError, AuthenticationError, InternalServerError } from "../utils/graphQLErrors.js";
+import { UserRole } from "../models/User.js";
+import { authenticatedResolver } from "../services/authService.js";
+import { NotFoundError, ForbiddenError, InternalServerError } from "../utils/graphQLErrors.js";
 import { prepareObjectForLogs } from "../logger.js";
-import { GraphQLError } from "graphql";
 import { normaliseDateTime } from "../utils/helpers.js";
 
 export const resolvers: Resolvers = {
@@ -23,9 +23,11 @@ export const resolvers: Resolvers = {
     },
 
     // return all of the tags for the specified section
-    tagsBySectionId: async (_, { sectionId }, context: MyContext): Promise<Tag[]> => {
-      const reference = 'tagsBySectionId resolver';
-      try {
+    tagsBySectionId: authenticatedResolver(
+      'tagsBySectionId resolver',
+      UserRole.RESEARCHER,
+      async (_, { sectionId }, context: MyContext): Promise<Tag[]> => {
+        const reference = 'tagsBySectionId resolver';
         // Find section with matching sectionId
         const section = await Section.findById(reference, context, sectionId);
         if (!section) {
@@ -35,92 +37,66 @@ export const resolvers: Resolvers = {
         if (await hasPermissionOnSection(context, section.templateId)) {
           return await Tag.findBySectionId('tagsBySectionId resolver', context, sectionId);
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
   },
   Mutation: {
-    addTag: async (_, { name, description }, context: MyContext): Promise<Tag> => {
-      const reference = 'addTag resolver';
-      try {
-        if (isSuperAdmin(context.token)) {
-          const tag = new Tag({ name, description });
-          const newTag = await tag.create(context);
+    addTag: authenticatedResolver(
+      'addTag resolver',
+      UserRole.SUPERADMIN,
+      async (_, { name, description }, context: MyContext): Promise<Tag> => {
+        const tag = new Tag({ name, description });
+        const newTag = await tag.create(context);
 
-          if (!newTag || newTag.hasErrors()) {
-            tag.addError('general', 'Unable to create tag');
-          }
-          return tag.hasErrors() ? tag : newTag;
+        if (!newTag || newTag.hasErrors()) {
+          tag.addError('general', 'Unable to create tag');
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        return tag.hasErrors() ? tag : newTag;
       }
-    },
+    ),
 
     // update and existing tag
-    updateTag: async (_, { tagId, name, description }, context: MyContext): Promise<Tag> => {
-      const reference = 'updateTag resolver';
-      try {
-        if (isSuperAdmin(context.token)) {
-          const tagData = await Tag.findById(reference, context, tagId);
-          if (tagData) {
-            const tag = new Tag({
-              ...tagData,  // Spread the existing tag data
-              name: name || tagData.name,
-              description: description || tagData.description
-            });
+    updateTag: authenticatedResolver(
+      'updateTag resolver',
+      UserRole.SUPERADMIN,
+      async (_, { tagId, name, description }, context: MyContext): Promise<Tag> => {
+        const tagData = await Tag.findById('updateTag resolver', context, tagId);
+        if (tagData) {
+          const tag = new Tag({
+            ...tagData,  // Spread the existing tag data
+            name: name || tagData.name,
+            description: description || tagData.description
+          });
 
-            const updated = await tag.update(context);
-            if (!updated || updated.hasErrors()) {
-              tag.addError('general', 'Unable to update tag');
-            }
-            return tag.hasErrors() ? tag : updated;
+          const updated = await tag.update(context);
+          if (!updated || updated.hasErrors()) {
+            tag.addError('general', 'Unable to update tag');
           }
-
-          throw NotFoundError();
+          return tag.hasErrors() ? tag : updated;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
 
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw NotFoundError();
       }
-    },
+    ),
 
     // remove an existing tag
-    removeTag: async (_, { tagId }, context: MyContext): Promise<Tag> => {
-      const reference = 'removeTag resolver';
-      try {
-        if (isSuperAdmin(context.token)) {
-          const tagData = await Tag.findById(reference, context, tagId);
-          if (tagData) {
-            const tag = new Tag({ ...tagData, id: tagId });
-            const removedTag = await tag.delete(context);
-            if (!removedTag || removedTag.hasErrors()) {
-              tag.addError('general', 'Unable to delete tag');
-            }
-            return tag.hasErrors() ? tag : removedTag;
+    removeTag: authenticatedResolver(
+      'removeTag resolver',
+      UserRole.SUPERADMIN,
+      async (_, { tagId }, context: MyContext): Promise<Tag> => {
+        const tagData = await Tag.findById('removeTag resolver', context, tagId);
+        if (tagData) {
+          const tag = new Tag({ ...tagData, id: tagId });
+          const removedTag = await tag.delete(context);
+          if (!removedTag || removedTag.hasErrors()) {
+            tag.addError('general', 'Unable to delete tag');
           }
-          throw NotFoundError();
+          return tag.hasErrors() ? tag : removedTag;
         }
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw NotFoundError();
       }
-    },
+    ),
   },
   Tag: {
     created: (parent: Tag) => {

@@ -3,12 +3,10 @@ import { MyContext } from "../context.js";
 import { GuidanceGroup } from "../models/GuidanceGroup.js";
 import { Guidance } from "../models/Guidance.js";
 import { VersionedGuidanceGroup } from "../models/VersionedGuidanceGroup.js";
-import { User } from "../models/User.js";
+import { User, UserRole } from "../models/User.js";
 import { hasPermissionOnGuidanceGroup, publishGuidanceGroup, unpublishGuidanceGroup, markGuidanceGroupAsDirty } from "../services/guidanceService.js";
-import { ForbiddenError, NotFoundError, AuthenticationError, InternalServerError } from "../utils/graphQLErrors.js";
-import { isAdmin, isSuperAdmin } from "../services/authService.js";
-import { prepareObjectForLogs } from "../logger.js";
-import { GraphQLError } from "graphql";
+import { ForbiddenError, NotFoundError } from "../utils/graphQLErrors.js";
+import { authenticatedResolver, isAdmin, isSuperAdmin } from "../services/authService.js";
 import { normaliseDateTime } from "../utils/helpers.js";
 
 // Add a small helper to avoid `any` casts when checking published state
@@ -21,14 +19,12 @@ export const hasPublishedFlag = (obj: unknown): boolean => {
 export const resolvers: Resolvers = {
   Query: {
     // Return all GuidanceGroups for the user's organization
-    guidanceGroups: async (_, { affiliationId }, context: MyContext): Promise<GuidanceGroup[]> => {
-      const reference = 'guidanceGroups resolver';
-      try {
-        // Require authentication
-        const requester = context?.token;
-        if (!requester) {
-          throw AuthenticationError();
-        }
+    guidanceGroups: authenticatedResolver(
+      'guidanceGroups resolver',
+      UserRole.RESEARCHER,
+      async (_, { affiliationId }, context: MyContext): Promise<GuidanceGroup[]> => {
+        const reference = 'guidanceGroups resolver';
+        const requester = context.token;
 
         // Fetch all guidance groups for the affiliation
         const groups = await GuidanceGroup.findByAffiliationId(reference, context, affiliationId);
@@ -49,24 +45,15 @@ export const resolvers: Resolvers = {
         }) as GuidanceGroup[];
 
         return publishedOnly;
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
       }
-    },
+    ),
 
     // Return a specific GuidanceGroup
-    guidanceGroup: async (_, { guidanceGroupId }, context: MyContext): Promise<GuidanceGroup> => {
-      const reference = 'guidanceGroup resolver';
-      try {
-        // Require authentication
-        const requester = context?.token;
-        if (!requester) {
-          throw AuthenticationError();
-        }
-
+    guidanceGroup: authenticatedResolver(
+      'guidanceGroup resolver',
+      UserRole.RESEARCHER,
+      async (_, { guidanceGroupId }, context: MyContext): Promise<GuidanceGroup> => {
+        const reference = 'guidanceGroup resolver';
         const guidanceGroup = await GuidanceGroup.findById(reference, context, guidanceGroupId);
 
         if (!guidanceGroup) {
@@ -77,7 +64,7 @@ export const resolvers: Resolvers = {
 
         if (!isPublished) {
           // Unpublished: only admin-types with permission can view
-          if (isAdmin(requester) && await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
+          if (isAdmin(context.token) && await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
             return guidanceGroup;
           }
           throw ForbiddenError();
@@ -85,24 +72,20 @@ export const resolvers: Resolvers = {
 
         // Published: any authenticated user can view
         return guidanceGroup;
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
       }
-    }
+    )
   },
 
   Mutation: {
     // Add a new GuidanceGroup
-    addGuidanceGroup: async (
-      _,
-      { input: { affiliationId: tempAffiliationId, name, description, bestPractice, optionalSubset } },
-      context: MyContext
-    ): Promise<GuidanceGroup> => {
-      const reference = 'addGuidanceGroup resolver';
-      try {
+    addGuidanceGroup: authenticatedResolver(
+      'addGuidanceGroup resolver',
+      UserRole.ADMIN,
+      async (
+        _,
+        { input: { affiliationId: tempAffiliationId, name, description, bestPractice, optionalSubset } },
+        context: MyContext
+      ): Promise<GuidanceGroup> => {
         const requester = context.token;
 
         // Choose affiliationId:
@@ -138,23 +121,20 @@ export const resolvers: Resolvers = {
         }
 
         return newGuidanceGroup;
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
       }
-    },
+    ),
 
     // Update an existing GuidanceGroup
-    updateGuidanceGroup: async (
-      _,
-      { input: { guidanceGroupId, name, description, bestPractice, optionalSubset } },
-      context: MyContext
-    ): Promise<GuidanceGroup> => {
-      const reference = 'updateGuidanceGroup resolver';
-      try {
-        if (isAdmin(context?.token) && await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
+    updateGuidanceGroup: authenticatedResolver(
+      'updateGuidanceGroup resolver',
+      UserRole.ADMIN,
+      async (
+        _,
+        { input: { guidanceGroupId, name, description, bestPractice, optionalSubset } },
+        context: MyContext
+      ): Promise<GuidanceGroup> => {
+        const reference = 'updateGuidanceGroup resolver';
+        if (await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
           const guidanceGroup = await GuidanceGroup.findById(reference, context, guidanceGroupId);
 
           if (!guidanceGroup) {
@@ -185,24 +165,21 @@ export const resolvers: Resolvers = {
           return updated;
         }
 
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // Delete a GuidanceGroup
-    removeGuidanceGroup: async (
-      _,
-      { guidanceGroupId },
-      context: MyContext
-    ): Promise<GuidanceGroup> => {
-      const reference = 'removeGuidanceGroup resolver';
-      try {
-        if (isAdmin(context?.token) && await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
+    removeGuidanceGroup: authenticatedResolver(
+      'removeGuidanceGroup resolver',
+      UserRole.ADMIN,
+      async (
+        _,
+        { guidanceGroupId },
+        context: MyContext
+      ): Promise<GuidanceGroup> => {
+        const reference = 'removeGuidanceGroup resolver';
+        if (await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
           const guidanceGroup = await GuidanceGroup.findById(reference, context, guidanceGroupId);
 
           if (!guidanceGroup) {
@@ -219,24 +196,21 @@ export const resolvers: Resolvers = {
           return deleted;
         }
 
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // Publish a GuidanceGroup
-    publishGuidanceGroup: async (
-      _,
-      { guidanceGroupId },
-      context: MyContext
-    ): Promise<GuidanceGroup> => {
-      const reference = 'publishGuidanceGroup resolver';
-      try {
-        if (isAdmin(context?.token) && await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
+    publishGuidanceGroup: authenticatedResolver(
+      'publishGuidanceGroup resolver',
+      UserRole.ADMIN,
+      async (
+        _,
+        { guidanceGroupId },
+        context: MyContext
+      ): Promise<GuidanceGroup> => {
+        const reference = 'publishGuidanceGroup resolver';
+        if (await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
           const guidanceGroup = await GuidanceGroup.findById(reference, context, guidanceGroupId);
 
           if (!guidanceGroup) {
@@ -254,24 +228,21 @@ export const resolvers: Resolvers = {
           return await GuidanceGroup.findById(reference, context, guidanceGroupId);
         }
 
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
 
     // Unpublish a GuidanceGroup
-    unpublishGuidanceGroup: async (
-      _,
-      { guidanceGroupId },
-      context: MyContext
-    ): Promise<GuidanceGroup> => {
-      const reference = 'unpublishGuidanceGroup resolver';
-      try {
-        if (isAdmin(context?.token) && await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
+    unpublishGuidanceGroup: authenticatedResolver(
+      'unpublishGuidanceGroup resolver',
+      UserRole.ADMIN,
+      async (
+        _,
+        { guidanceGroupId },
+        context: MyContext
+      ): Promise<GuidanceGroup> => {
+        const reference = 'unpublishGuidanceGroup resolver';
+        if (await hasPermissionOnGuidanceGroup(context, guidanceGroupId)) {
           const guidanceGroup = await GuidanceGroup.findById(reference, context, guidanceGroupId);
 
           if (!guidanceGroup) {
@@ -288,14 +259,9 @@ export const resolvers: Resolvers = {
           return guidanceGroup;
         }
 
-        throw context?.token ? ForbiddenError() : AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw ForbiddenError();
       }
-    },
+    ),
   },
 
   GuidanceGroup: {

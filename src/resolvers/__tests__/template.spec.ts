@@ -26,8 +26,9 @@ jest.unstable_mockModule('../../services/openSearchService.js', () => ({
   openSearchFindRe3DataRepositoryTypes: jest.fn(),
 }));
 
+const actualAuthService = await import('../../services/authService.js');
 jest.unstable_mockModule('../../services/authService.js', () => ({
-  authenticatedResolver: jest.fn((ref, level, resolver) => resolver),
+  authenticatedResolver: actualAuthService.authenticatedResolver,
   isAuthorized: (token) => {
     return token != null && token.id != null;
   },

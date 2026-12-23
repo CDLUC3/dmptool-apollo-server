@@ -4,12 +4,12 @@ import { QuestionCondition } from "../models/QuestionCondition.js";
 import {
   NotFoundError,
   ForbiddenError,
-  AuthenticationError,
   InternalServerError,
   BadRequestError,
   BAD_REQUEST_ERROR_CODE,
 } from "../utils/graphQLErrors.js";
-import { isAdmin } from "../services/authService.js";
+import { authenticatedResolver } from "../services/authService.js";
+import { UserRole } from "../models/User.js";
 import {
   hasPermissionOnQuestion,
   extractTriggerQuestionOptionValues,
@@ -39,7 +39,7 @@ export const resolvers: Resolvers = {
     // Replace all display logic for a question in one transactional operation:
     // update the question's action/matchType, wipe its existing groups
     // (cascades to their conditions), then bulk-insert the new set.
-    saveQuestionDisplayLogic: async (_, { input: {
+    saveQuestionDisplayLogic: authenticatedResolver('saveQuestionDisplayLogic resolver', UserRole.ADMIN, async (_, { input: {
       questionId,
       action,
       matchType,
@@ -52,8 +52,8 @@ export const resolvers: Resolvers = {
         throw NotFoundError('Question not found');
       }
 
-      if (!isAdmin(context.token) || !(await hasPermissionOnQuestion(context, question.templateId))) {
-        throw context?.token ? ForbiddenError() : AuthenticationError();
+      if (!(await hasPermissionOnQuestion(context, question.templateId))) {
+        throw ForbiddenError();
       }
 
       let updatedQuestion: Question = question;
@@ -182,28 +182,28 @@ export const resolvers: Resolvers = {
             }
             return updatedQuestion;
           }
-          throw error;
         }
 
-        context.logger.error(prepareObjectForLogs(error), `Failure in ${reference}`);
-        throw InternalServerError();
+        throw error;
       }
-    },
+    }),
 
     // Remove all display logic for a question: delete its groups (cascades
     // to conditions) and reset action/matchType to their column defaults.
     // Wrapped with a transaction to ensure that either all groups are deleted or none are.
-    removeQuestionDisplayLogic: async (_, { questionId }, context: MyContext): Promise<boolean> => {
-      const reference = 'removeQuestionDisplayLogic resolver';
-      try {
+    removeQuestionDisplayLogic: authenticatedResolver(
+      'removeQuestionDisplayLogic resolver',
+      UserRole.ADMIN,
+      async (_, { questionId }, context: MyContext): Promise<boolean> => {
+        const reference = 'removeQuestionDisplayLogic resolver';
         return await context.dataSources.sqlDataSource.withTransaction(context, async (): Promise<boolean> => {
           const question = await Question.findById(reference, context, questionId);
           if (!question) {
             throw NotFoundError('Question not found');
           }
 
-          if (!isAdmin(context.token) || !(await hasPermissionOnQuestion(context, question.templateId))) {
-            throw context?.token ? ForbiddenError() : AuthenticationError();
+          if (!(await hasPermissionOnQuestion(context, question.templateId))) {
+            throw ForbiddenError();
           }
 
           const existingGroups = await QuestionConditionGroup.findByQuestionId(reference, context, questionId);
@@ -227,12 +227,8 @@ export const resolvers: Resolvers = {
           await Template.markTemplateAsDirty(reference, context, question.templateId);
           return true;
         });
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
       }
-    },
+    ),
   },
   QuestionConditionGroup: {
     triggerQuestion: async (parent: QuestionConditionGroup, _, context: MyContext) => {

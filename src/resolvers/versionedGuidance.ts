@@ -4,47 +4,34 @@ import { VersionedGuidance } from "../models/VersionedGuidance.js";
 import { VersionedGuidanceGroup } from "../models/VersionedGuidanceGroup.js";
 import { Guidance } from "../models/Guidance.js";
 import { GuidanceGroup } from "../models/GuidanceGroup.js";
-import { AuthenticationError, InternalServerError } from "../utils/graphQLErrors.js";
-import { isAuthorized } from "../services/authService.js";
-import { prepareObjectForLogs } from "../logger.js";
-import { GraphQLError } from "graphql";
+import { UserRole } from "../models/User.js";
+import { authenticatedResolver } from "../services/authService.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
 
 export const resolvers: Resolvers = {
   Query: {
     // Get best practice VersionedGuidance for given Tag IDs
-    bestPracticeGuidance: async (_, { tagIds }, context: MyContext): Promise<VersionedGuidance[]> => {
-      const reference = 'bestPracticeGuidance resolver';
-      try {
-        if (isAuthorized(context?.token)) {
-          return await VersionedGuidance.findBestPracticeByTagIds(reference, context, tagIds);
-        }
-
-        throw AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    bestPracticeGuidance: authenticatedResolver(
+      'bestPracticeGuidance resolver',
+      UserRole.RESEARCHER,
+      async (_, { tagIds }, context: MyContext): Promise<VersionedGuidance[]> => {
+        return await VersionedGuidance.findBestPracticeByTagIds('bestPracticeGuidance resolver', context, tagIds);
       }
-    },
+    ),
 
     // Get all VersionedGuidance for a given affiliation and Tag IDs
-    versionedGuidance: async (_, { affiliationId, tagIds }, context: MyContext): Promise<VersionedGuidance[]> => {
-      const reference = 'versionedGuidance resolver';
-      try {
-        if (isAuthorized(context?.token)) {
-          return await VersionedGuidance.findByAffiliationAndTagIds(reference, context, affiliationId, tagIds);
-        }
-
-        throw AuthenticationError();
-      } catch (err) {
-        if (err instanceof GraphQLError) throw err;
-
-        context.logger.error(prepareObjectForLogs(err), `Failure in ${reference}`);
-        throw InternalServerError();
+    versionedGuidance: authenticatedResolver(
+      'versionedGuidance resolver',
+      UserRole.RESEARCHER,
+      async (_, { affiliationId, tagIds }, context: MyContext): Promise<VersionedGuidance[]> => {
+        return await VersionedGuidance.findByAffiliationAndTagIds(
+          'versionedGuidance resolver',
+          context,
+          affiliationId,
+          tagIds
+        );
       }
-    }
+    )
   },
 
   VersionedGuidanceGroup: {

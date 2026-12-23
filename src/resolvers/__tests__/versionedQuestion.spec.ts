@@ -61,7 +61,7 @@ const { Plan } = await import('../../models/Plan.js');
 const { Tag } = await import('../../models/Tag.js');
 
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let researcherToken: MyContext['token'];
 let query: string;

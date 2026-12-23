@@ -5,6 +5,7 @@ import assert from "assert";
 import { jest } from '@jest/globals';
 
 import { mockAppConfigs, mockAppLogger } from '../../__tests__/mockConfigs.js';
+import { MyContext } from "../../context.js";
 
 mockAppConfigs();
 mockAppLogger();
@@ -46,7 +47,7 @@ const { Affiliation } = await import("../../models/Affiliation.js");
 const { ProjectCollaborator } = await import("../../models/Collaborator.js");
 const { getCurrentDate } = await import("../../utils/helpers.js");
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let planId: number;
 let planFeedbackId: number;

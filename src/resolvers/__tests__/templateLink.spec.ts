@@ -48,7 +48,7 @@ const { UserRole } = await import("../../models/User.js");
 const { Affiliation } = await import("../../models/Affiliation.js");
 const { FUNDER_ONLY_ERROR } = await import("../templateLink.js");
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let affiliationId: string;
 let templateId: number;
 let adminToken: MyContext['token'];

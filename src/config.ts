@@ -10,6 +10,12 @@ import { resolvers } from './resolver.js';
 import { mocks } from './mocks.js';
 import { loggerPlugin } from './plugins/logger.js';
 import { Logger } from "pino";
+import { KeyvAdapter } from '@apollo/utils.keyvadapter';
+import { NoSchemaIntrospectionCustomRule, ValidationRule } from 'graphql';
+import { generalConfig } from './config/generalConfig.js';
+import { securityConfig } from './config/securityConfig.js';
+import { depthLimitRule } from './utils/graphqlDepthLimit.js';
+import { CacheRateLimitStore, rateLimitPlugin } from './plugins/rateLimit.js';
 
 dotenv.config();
 
@@ -30,16 +36,30 @@ function baseConfig() {
   return { typeDefs, resolvers };
 }
 
+// The validation rules that protect the server from abusive queries
+export function validationRules(): ValidationRule[] {
+  const rules: ValidationRule[] = [depthLimitRule(securityConfig.maxQueryDepth)];
+  // Do not expose the schema in the production environment
+  if (generalConfig.env === 'prd') {
+    rules.push(NoSchemaIntrospectionCustomRule);
+  }
+  return rules;
+}
+
 // Standard Apollo server configuration regardless of whether we are using mock data or not
-export function serverConfig(logger: Logger, httpServer) {
+export function serverConfig(logger: Logger, httpServer, cache: KeyvAdapter) {
   return {
     ...baseConfig(),
     ...{
+      validationRules: validationRules(),
       plugins: [
         // The LoggerPlugin is used by Apollo server to record events in the request/response
         // lifecycle as well as handling any GraphQL errors
         loggerPlugin(logger),
         ApolloServerPluginDrainHttpServer({ httpServer }),
+        ...(securityConfig.rateLimit.enabled
+          ? [rateLimitPlugin(logger, new CacheRateLimitStore(cache, logger))]
+          : []),
         // If we are in production disable the default Explorer landing page
         process.env.NODE_ENV === 'production'
           ? ApolloServerPluginLandingPageDisabled()

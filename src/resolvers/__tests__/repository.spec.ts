@@ -66,7 +66,7 @@ function asResearchDomain(value: any): ResearchDomainInstance {
   return value as ResearchDomainInstance;
 }
 
-let testServer: ApolloServer;
+let testServer: ApolloServer<MyContext>;
 let token: MyContext['token'];
 let context: MyContext;
 

@@ -1,5 +1,4 @@
 import { mergeResolvers } from '@graphql-tools/merge';
-import { IResolvers } from '@graphql-tools/utils';
 
 import { dmspIdScalar } from './resolvers/scalars/dmspId.js';
 import { orcidScalar } from './resolvers/scalars/orcid.js';
@@ -50,7 +49,7 @@ const scalarResolvers = {
   MD5: md5Scalar
 }
 
-export const resolvers: IResolvers = mergeResolvers([
+export const resolvers = mergeResolvers([
   scalarResolvers,
   adminNotificationResolvers,
   affiliationResolvers,

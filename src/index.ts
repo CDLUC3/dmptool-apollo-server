@@ -18,7 +18,7 @@ import { EZIDAPI } from "./datasources/EZIDAPI.js";
 import { OpenSearch } from "./datasources/openSearch.js";
 import { awsConfig } from "./config/awsConfig.js";
 import { requireAuth, validateClaims } from "./middleware/auth.js";
-import {csrfMiddleware} from "./middleware/csrf.js";
+import { csrfMiddleware } from "./middleware/csrf.js";
 
 verifyCriticalEnvVariable('NODE_ENV');
 console.log(`DMPTool Apollo server backend starting in ${process.env.NODE_ENV} mode.`)
@@ -40,7 +40,7 @@ const baseLogger: Logger = logger;
 
 const apolloServer = new ApolloServer({
   cache,
-  ...serverConfig(baseLogger, httpServer)
+  ...serverConfig(baseLogger, httpServer, cache)
 });
 
 /**

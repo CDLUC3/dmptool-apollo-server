@@ -3,6 +3,7 @@ import { jest } from '@jest/globals';
 import casual from "casual";
 
 import { mockAppConfigs, mockAppLogger } from '../../__tests__/mockConfigs.js';
+import { MyContext } from "../../context.js";
 
 mockAppConfigs();
 mockAppLogger();
@@ -214,7 +215,7 @@ const { GuidanceGroup } = guidanceGroupModule;
 const getAffiliationsWithGuidanceForTemplateModule = await import('../../services/guidanceService.js') as unknown as MockedAffiliationWithGuidanceForTemplateModule;
 const { getAffiliationsWithGuidanceForTemplate } = getAffiliationsWithGuidanceForTemplateModule;
 
-let testServer: InstanceType<typeof ApolloServer>;
+let testServer: InstanceType<typeof ApolloServer<MyContext>>;
 let affiliationId: string;
 let adminToken: Awaited<ReturnType<typeof mockToken>>;
 let superAdminToken: Awaited<ReturnType<typeof mockToken>>;

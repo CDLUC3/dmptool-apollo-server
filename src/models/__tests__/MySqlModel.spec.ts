@@ -517,6 +517,44 @@ describe('query function', () => {
     expect(result).toEqual([]);
     logSpy.mockRestore();
   });
+
+  it('query still throws when there is no context at all', async () => {
+    await expect(MySqlModel.query(undefined as unknown as MyContext, 'SELECT 1', [], 'no context'))
+      .rejects.toThrow(TypeError);
+  });
+
+  it('queryOrThrow returns the rows like query', async () => {
+    mockQuery.mockImplementation(async () => [{ affectedRows: 1 }]);
+    const result = await MySqlModel.queryOrThrow(context, 'UPDATE tests SET field = ?', ['123'], 'write');
+    expect(result).toEqual([{ affectedRows: 1 }]);
+    expect(context.logger.error).not.toHaveBeenCalled();
+  });
+
+  it('queryOrThrow logs and rethrows a SQL error instead of returning []', async () => {
+    const mockError = new Error('Duplicate entry');
+    mockQuery.mockImplementation(() => { throw mockError });
+    await expect(MySqlModel.queryOrThrow(context, 'UPDATE tests SET field = ?', ['123'], 'write'))
+      .rejects.toBe(mockError);
+    expect(context.logger.error).toHaveBeenCalledWith(mockError, 'write, ERROR: Duplicate entry');
+  });
+
+  it('queryOrThrow rethrows a failed transaction query', async () => {
+    const mockError = new Error('Transaction query failed');
+    context.activeTransaction = {
+      connection: { query: jest.fn().mockImplementation(() => { throw mockError }) },
+    } as unknown as MyContext['activeTransaction'];
+    await expect(MySqlModel.queryOrThrow(context, 'SELECT 1', [], 'in transaction')).rejects.toBe(mockError);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('queryOrThrow throws when the datasource is missing', async () => {
+    context.dataSources = null;
+    await expect(MySqlModel.queryOrThrow(context, 'SELECT 1', [], 'no datasource'))
+      .rejects.toThrow('no datasource, ERROR: apolloContext and sqlStatement are required.');
+    expect(context.logger.error).toHaveBeenCalledWith(
+      'no datasource, ERROR: apolloContext and sqlStatement are required. - SELECT 1'
+    );
+  });
 });
 
 describe('exists', () => {

@@ -1,4 +1,5 @@
 import { MySqlModel } from "./MySqlModel.js";
+import { acquireSyncJobLock, finishSyncJob, SYNC_JOB_TABLE, SyncJobStatus } from "./SyncJobLock.js";
 import { MyContext } from "../context.js";
 import {normaliseDateTime, stripIdentifierBaseURL} from "../utils/helpers.js";
 import { toError } from "graphql/jsutils/toError.js";
@@ -18,12 +19,8 @@ import { Affiliation } from "./Affiliation.js";
 import { Answer } from "./Answer.js";
 import { OpenSearch } from "../datasources/openSearch.js";
 
-export enum DataSyncJobStatus {
-  IDLE = 'IDLE',
-  RUNNING = 'RUNNING',
-  COMPLETED = 'COMPLETED',
-  FAILED = 'FAILED'
-}
+// The job statuses, defined with the lock that writes them
+export { SyncJobStatus as DataSyncJobStatus };
 
 // This interface represents the structure of the data that will be synchronized
 // with OpenSearch or DynamoDB. It is a union of possible types
@@ -37,7 +34,7 @@ type DataSyncItem = PlanIndexDocumentInterface;
  */
 export abstract class DataSyncJob extends MySqlModel {
   public jobName: string;
-  public status: DataSyncJobStatus;
+  public status: SyncJobStatus;
   public cursorTimestamp: string;
   public cursorId?: number;
   public lockedAt?: string;
@@ -46,12 +43,12 @@ export abstract class DataSyncJob extends MySqlModel {
   public failureCount: number;
   public errorMessage?: string | null;
 
-  private static tableName = 'syncJobStatus';
+  private static tableName = SYNC_JOB_TABLE;
 
   constructor(options: Partial<DataSyncJob> = {}) {
     super(options.id, options.created, options.createdById, options.modified, options.modifiedById, options.errors);
     this.jobName = options.jobName ?? '';
-    this.status = options.status ?? DataSyncJobStatus.IDLE;
+    this.status = options.status ?? SyncJobStatus.IDLE;
     this.cursorTimestamp = options.cursorTimestamp ?? '1900-01-01 00:00:00.000';
     this.cursorId = options.cursorId;
     this.lockedAt = options.lockedAt;
@@ -111,9 +108,8 @@ export abstract class DataSyncJob extends MySqlModel {
   }
 
   /**
-   * Locks the job for execution by updating its status to RUNNING and setting
-   * the locked_at timestamp. If the job is already locked (status is RUNNING),
-   * it will not update the status.
+   * Locks the job for execution with the shared sync job lock. A lock left RUNNING by a
+   * crashed worker is taken over once it is older than the stale period.
    *
    * @param reference a reference string for the job locking
    * @param context the Apollo context
@@ -122,48 +118,22 @@ export abstract class DataSyncJob extends MySqlModel {
    */
   private async lockJob(reference: string, context: MyContext): Promise<boolean> {
     context.logger.debug({ jobName: this.jobName }, 'Locking data sync job for execution');
-    this.status = DataSyncJobStatus.RUNNING;
-
-    const existingJob: MySqlModel[] = await MySqlModel.query(
-      context,
-      `SELECT * FROM ${DataSyncJob.tableName} WHERE jobName = ? AND status = ?`,
-      [this.jobName, DataSyncJobStatus.RUNNING],
-      reference
-    );
-    if (Array.isArray(existingJob) && existingJob.length > 0) {
+    if (!await acquireSyncJobLock(context, reference, this.jobName)) {
       context.logger.warn({ jobName: this.jobName }, 'Data sync job is already locked for execution');
       return false;
     }
-
-    // Create the job entry if it doesn't exist, or update it if it does.
-    // This ensures that the job is locked for execution.
-    const result = await MySqlModel.query(
-      context,
-      `INSERT INTO ${DataSyncJob.tableName}
-         (jobName, status, lockedAt, lastRunAt, created, modified)
-       VALUES (?, ?, NOW(), NOW(), NOW(), NOW())
-       ON DUPLICATE KEY UPDATE status = ?, lockedAt = NOW(), lastRunAt = NOW(), modified = NOW()`,
-      [this.jobName, this.status, this.status],
-      reference
-    );
-
-    if (!result[0] || result[0].affectedRows === 0) {
-      context.logger.error({ jobName: this.jobName }, 'Failed to lock data sync job');
-      return false;
-    }
-
+    this.status = SyncJobStatus.RUNNING;
     return true;
   }
 
   /**
-   * Saves an error message to the job instance, updates its status to FAILED,
-   * increments the failure count, and persists the changes to the database.
+   * Records a failed run: updates the job instance and releases the lock as FAILED with the
+   * message (finishSyncJob increments the stored failure count). Logs rather than throws when
+   * that can't be recorded, so the caller still sees the original error.
    *
    * @param reference a reference string for the error saving
    * @param context the Apollo context
    * @param error the error message to save
-   * @param cursorId the ID of the last processed item (optional)
-   * @param cursorTimestamp the timestamp of the last processed item (optional)
    * @returns void
    * @private
    */
@@ -171,38 +141,20 @@ export abstract class DataSyncJob extends MySqlModel {
     reference: string,
     context: MyContext,
     error: string,
-    cursorId?: number,
-    cursorTimestamp?: string
   ): Promise<void> {
-    this.status = DataSyncJobStatus.FAILED;
+    this.status = SyncJobStatus.FAILED;
     this.failureCount += 1;
     this.errorMessage = error || 'An unknown error occurred during data synchronization.';
-    this.cursorId = cursorId;
-    this.cursorTimestamp = normaliseDateTime(cursorTimestamp);
 
-    const resp: MySqlModel[] = await MySqlModel.query(
-      context,
-      `UPDATE ${DataSyncJob.tableName}
-      SET status = ?, failureCount = ?, errorMessage = ?, cursorId = ?, cursorTimestamp = ?
-      WHERE jobName = ?`,
-      [
-        this.status,
-        (this.failureCount || 0).toString(),
-        this.errorMessage,
-        (this.cursorId || 0).toString(),
-        this.cursorTimestamp,
-        this.jobName
-      ],
-      reference
-    );
-    if (Array.isArray(resp) && resp.length > 0) {
+    try {
+      await finishSyncJob(context, reference, this.jobName, this.errorMessage);
       context.logger.error(
-        { jobName: this.jobName, error, cursorId },
+        { jobName: this.jobName, error, cursorId: this.cursorId },
         'Data synchronization job failed with error'
       );
-    } else {
+    } catch (recordError) {
       context.logger.error(
-        { jobName: this.jobName, error, cursorId },
+        { jobName: this.jobName, error, cursorId: this.cursorId, recordError: toErrorMessage(recordError) },
         'Unable to save error message for synchronization'
       );
     }
@@ -264,35 +216,18 @@ export abstract class DataSyncJob extends MySqlModel {
         }
       }
 
-      this.status = DataSyncJobStatus.COMPLETED;
+      try {
+        await finishSyncJob(context, reference, this.jobName);
+      } catch (error) {
+        throw new Error(`Unable to complete data sync job "${this.jobName}".`, { cause: error });
+      }
+      this.status = SyncJobStatus.COMPLETED;
       this.failureCount = 0;
       this.errorMessage = null;
-      const completed = await MySqlModel.query(
-        context,
-        `UPDATE ${DataSyncJob.tableName}
-        SET status = ?, lastSuccessAt = NOW(), failureCount = ?, errorMessage = ?
-        WHERE jobName = ?`,
-        [
-          this.status,
-          (this.failureCount || 0).toString(),
-          this.errorMessage,
-          this.jobName
-        ],
-        reference,
-      );
-      if (!Array.isArray(completed) || completed.length === 0) {
-        throw new Error(`Unable to complete data sync job "${this.jobName}".`);
-      }
     } catch (error) {
       const errorMessage = toErrorMessage(toError(error));
       context.logger.error({ jobName: this.jobName, error: errorMessage }, errorMessage);
-      await this.saveError(
-        reference,
-        context,
-        errorMessage,
-        this.cursorId,
-        this.cursorTimestamp,
-      );
+      await this.saveError(reference, context, errorMessage);
       throw error;
     }
   }

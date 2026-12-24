@@ -186,7 +186,8 @@ export class MySqlModel {
       : fallback;
   }
 
-  // Execute a SQL query
+  // Execute a SQL query. A SQL error is logged and returns [], so callers can't tell it from an
+  // empty result: use queryOrThrow where that difference matters.
   //    - apolloContext:   The Apollo server context
   //    - sqlStatement:    The SQL statement to perform e.g. `SELECT * FROM table WHERE id = ?`
   //    - reference:       A reference to contextualize log messages e.g. `users resolver`
@@ -197,51 +198,72 @@ export class MySqlModel {
     values: MixedArray<string | boolean | Buffer> = [],
     reference = 'undefined caller',
   ): Promise<any[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
+    // A missing context is a programming error, so it throws here rather than returning []
+    if (apolloContext === undefined || apolloContext === null) {
+      throw new TypeError(`${reference}: MySqlModel.query needs the Apollo context`);
+    }
+    try {
+      return await MySqlModel.queryOrThrow(apolloContext, sqlStatement, values, reference);
+    } catch {
+      // queryOrThrow has already logged it
+      return [];
+    }
+  }
+
+  // Execute a SQL query like `query`, but log and rethrow a SQL error (or missing arguments)
+  // instead of returning []. For a write, the result's first item has `affectedRows`.
+  static async queryOrThrow(
+    apolloContext: MyContext,
+    sqlStatement: string,
+    values: MixedArray<string | boolean | Buffer> = [],
+    reference = 'undefined caller',
+  ): Promise<any[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
     const { activeTransaction, dataSources, logger } = apolloContext;
 
     // The dataSource, logger and sqlStatement are required so bail if they are not provided
-    if (dataSources && logger && dataSources.sqlDataSource && sqlStatement) {
-      const sql = sqlStatement.split(/[\s\t\n]+/).join(' ');
-      const vals = values.map((entry) => this.prepareValue(entry, typeof (entry)));
-
-      try {
-        // Mask all the values like 'a***e' before logging
-        const maskedValues = vals.map((val) => {
-          if (typeof val === 'string' && val.length > 3) {
-            const mask = val.slice(1, val.length - 2).replace(/./g, '*');
-            return `${val[0]}${mask.slice(0, 10)}${val[val.length - 1]}`;
-          }
-          return val;
-        });
-        apolloContext.logger.debug(
-          prepareObjectForLogs({ sql, values: maskedValues, usingTransaction: !!activeTransaction }),
-          reference
-        );
-
-        let resp: unknown;
-        if (activeTransaction) {
-          // Transaction queries return a [rows, fields] tuple, so normalize it to rows before returning
-          const transactionResponse = await activeTransaction.connection.query(sql, vals);
-          resp = Array.isArray(transactionResponse) ? transactionResponse[0] : transactionResponse;
-        } else {
-          resp = await dataSources.sqlDataSource.query(apolloContext, sql, vals);
-        }
-
-        return Array.isArray(resp) ? resp : [resp];
-      } catch (err) {
-        const msg = `${reference}, ERROR: ${err instanceof Error ? err.message : String(err)}`;
-        apolloContext.logger.error(prepareObjectForLogs(err), msg);
-        return [];
+    if (!(dataSources && logger && dataSources.sqlDataSource && sqlStatement)) {
+      const errMsg = `${reference}, ERROR: apolloContext and sqlStatement are required.`;
+      if (logger) {
+        logger.error(`${errMsg} - ${sqlStatement}`);
+      } else {
+        // In the event that there was no logger!
+        console.log(`${errMsg} - ${sqlStatement}`);
       }
+      throw new Error(errMsg);
     }
-    const errMsg = `${reference}, ERROR: apolloContext and sqlStatement are required.`;
-    if (logger) {
-      apolloContext.logger.error(`${errMsg} - ${sqlStatement}`);
-    } else {
-      // In the event that there was no logger!
-      console.log(`${errMsg} - ${sqlStatement}`);
+
+    const sql = sqlStatement.split(/[\s\t\n]+/).join(' ');
+    const vals = values.map((entry) => MySqlModel.prepareValue(entry, typeof (entry)));
+
+    try {
+      // Mask all the values like 'a***e' before logging
+      const maskedValues = vals.map((val) => {
+        if (typeof val === 'string' && val.length > 3) {
+          const mask = val.slice(1, val.length - 2).replace(/./g, '*');
+          return `${val[0]}${mask.slice(0, 10)}${val[val.length - 1]}`;
+        }
+        return val;
+      });
+      logger.debug(
+        prepareObjectForLogs({ sql, values: maskedValues, usingTransaction: !!activeTransaction }),
+        reference
+      );
+
+      let resp: unknown;
+      if (activeTransaction) {
+        // Transaction queries return a [rows, fields] tuple, so normalize it to rows before returning
+        const transactionResponse = await activeTransaction.connection.query(sql, vals);
+        resp = Array.isArray(transactionResponse) ? transactionResponse[0] : transactionResponse;
+      } else {
+        resp = await dataSources.sqlDataSource.query(apolloContext, sql, vals);
+      }
+
+      return Array.isArray(resp) ? resp : [resp];
+    } catch (err) {
+      const msg = `${reference}, ERROR: ${err instanceof Error ? err.message : String(err)}`;
+      logger.error(prepareObjectForLogs(err), msg);
+      throw err;
     }
-    return [];
   }
 
   /**

@@ -98,6 +98,16 @@ describe('DataSyncJob', () => {
     jest.restoreAllMocks();
   });
 
+  // The lock and the final status go through SyncJobLock (queryOrThrow); the cursor saves use query.
+  // Each UPDATE result is { affectedRows } for one row.
+  const mockLockAndFinish = (...finish: unknown[][]) => {
+    const spy = jest.spyOn(MySqlModel, 'queryOrThrow')
+      .mockResolvedValueOnce([{ affectedRows: 0 }])
+      .mockResolvedValueOnce([{ affectedRows: 1 }]);
+    for (const result of finish) spy.mockResolvedValueOnce(result);
+    return spy.mockResolvedValue([{ affectedRows: 1 }]);
+  };
+
   it('uses supplied persisted values and assigns the OpenSearch job name', () => {
     const job = new OpenSearchDMPSync({
       jobName: 'Ignored',
@@ -155,42 +165,41 @@ describe('DataSyncJob', () => {
   it('persists the plan ID cursor after a successful batch', async () => {
     const job = new TestSyncJob();
     job.batches = [[item], []];
-    jest.spyOn(MySqlModel, 'query')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValue([{}]);
+    const lock = mockLockAndFinish();
+    jest.spyOn(MySqlModel, 'query').mockResolvedValue([{ affectedRows: 1 }]);
 
     await job.start('test', context);
 
     expect(job.cursorId).toBe(item.plan_id);
     expect(job.cursorTimestamp).toBe(item.modified);
     expect(job.status).toBe(DataSyncJobStatus.COMPLETED);
+    expect(MySqlModel.query).toHaveBeenCalledWith(
+      context, expect.stringContaining('SET cursorId = ?, cursorTimestamp = ?'),
+      [String(item.plan_id), expect.any(String), 'TestSyncJob'], 'test');
+    expect(lock).toHaveBeenLastCalledWith(context, expect.stringContaining("status='COMPLETED'"), ['TestSyncJob'], 'test');
   });
 
   it('processes every item across multiple batches before completing', async () => {
     const job = new TestSyncJob();
     const secondItem = { ...item, plan_id: 43, modified: '2026-01-03T00:00:00.000Z' };
     job.batches = [[item], [secondItem], []];
-    jest.spyOn(MySqlModel, 'query')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValue([{}]);
+    mockLockAndFinish();
+    jest.spyOn(MySqlModel, 'query').mockResolvedValue([{ affectedRows: 1 }]);
 
     await job.start('test', context, 1);
 
     expect(job.syncedItems).toEqual([[item], [secondItem]]);
     expect(job.cursorId).toBe(secondItem.plan_id);
-    expect(MySqlModel.query).toHaveBeenCalledTimes(5);
+    // One cursor save per batch
+    expect(MySqlModel.query).toHaveBeenCalledTimes(2);
   });
 
   it('marks a job failed when progress cannot be persisted', async () => {
     const job = new TestSyncJob();
     job.batches = [[item]];
-    jest.spyOn(MySqlModel, 'query')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+    // The failure can't be recorded either
+    mockLockAndFinish([{ affectedRows: 0 }]);
+    jest.spyOn(MySqlModel, 'query').mockResolvedValueOnce([]);
 
     await expect(job.start('test', context)).rejects.toThrow(
       'Unable to save progress for data sync job "TestSyncJob".',
@@ -207,27 +216,25 @@ describe('DataSyncJob', () => {
   it('marks a job failed when completion cannot be persisted', async () => {
     const job = new TestSyncJob();
     job.batches = [[]];
-    jest.spyOn(MySqlModel, 'query')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{}]);
+    // COMPLETED updates no row, then FAILED is recorded
+    const lock = mockLockAndFinish([{ affectedRows: 0 }]);
 
     await expect(job.start('test', context)).rejects.toThrow(
       'Unable to complete data sync job "TestSyncJob".',
     );
 
     expect(job.status).toBe(DataSyncJobStatus.FAILED);
+    expect(lock).toHaveBeenLastCalledWith(context, expect.stringContaining("status='FAILED'"),
+      ['Unable to complete data sync job "TestSyncJob".', 'TestSyncJob'], 'test');
+    expect(context.logger.error).toHaveBeenLastCalledWith(expect.any(Object), 'Data synchronization job failed with error');
   });
 
   it('marks a job failed when synchronization throws', async () => {
     const job = new TestSyncJob();
     job.batches = [[item]];
     job.syncError = new Error('OpenSearch unavailable');
-    jest.spyOn(MySqlModel, 'query')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValue([{}]);
+    mockLockAndFinish();
+    jest.spyOn(MySqlModel, 'query');
 
     await expect(job.start('test', context)).rejects.toThrow('OpenSearch unavailable');
 
@@ -412,10 +419,8 @@ describe('DataSyncJob', () => {
     const job = new TestSyncJob();
     job.batches = [[item]];
     job.syncResult = false;
-    jest.spyOn(MySqlModel, 'query')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ affectedRows: 1 }])
-      .mockResolvedValue([{}]);
+    mockLockAndFinish();
+    jest.spyOn(MySqlModel, 'query');
 
     await expect(job.start('test', context)).rejects.toThrow(
       `Failed to synchronize plans: ${item.plan_id}`,
@@ -427,14 +432,15 @@ describe('DataSyncJob', () => {
 
   it('does not execute when another worker holds the lock', async () => {
     const job = new TestSyncJob();
-    jest.spyOn(MySqlModel, 'query').mockResolvedValue([
-      { jobName: 'TestSyncJob', status: DataSyncJobStatus.RUNNING },
-    ]);
+    jest.spyOn(MySqlModel, 'queryOrThrow').mockResolvedValue([{ affectedRows: 0 }]);
 
     await expect(job.start('test', context)).rejects.toThrow(
       'Data sync job "TestSyncJob" is already locked for execution.',
     );
-    expect(MySqlModel.query).toHaveBeenCalledTimes(1);
+    // INSERT IGNORE for the row, then the conditional UPDATE that found it RUNNING
+    expect(MySqlModel.queryOrThrow).toHaveBeenCalledTimes(2);
+    expect(MySqlModel.queryOrThrow).toHaveBeenLastCalledWith(
+      context, expect.stringContaining("status <> 'RUNNING' OR lockedAt <"), ['TestSyncJob', '24'], 'test');
   });
 
   it('updates OpenSearch with the stripped DMP IDs', async () => {

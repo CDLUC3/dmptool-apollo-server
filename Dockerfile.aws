@@ -53,7 +53,41 @@ RUN rm -rf dist/__tests__ \
            dist/**/__tests__ \
            dist/**/__mocks__
 
-# Stage 3: Runner
+# Stage 3: Scheduled data sync jobs (build with --target sync). Kept before the runner so the
+# runner stays the default target.
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023 AS sync
+
+ARG SOURCE_SHA=unknown
+LABEL org.opencontainers.image.revision=$SOURCE_SHA
+
+# unzip extracts the ROR release; shadow-utils provides useradd
+RUN rm -fr /var/cache/dnf/* && dnf clean all && dnf -y update && dnf -y install \
+  nodejs22 \
+  unzip \
+  shadow-utils \
+  && useradd --system --uid 10001 --no-create-home --shell /sbin/nologin datasync \
+  && dnf -y remove shadow-utils \
+  && dnf clean all
+
+WORKDIR /app
+
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+
+ENV NODE_ENV=production
+
+# The ROR release is unpacked under /tmp. Fargate mounts the task's scratch volume there; declaring
+# VOLUME makes it copy this directory's world-writable permissions, otherwise the mount is root-owned
+# 0755 and the non-root user cannot write to it.
+RUN chmod 1777 /tmp
+VOLUME ["/tmp"]
+
+USER 10001
+
+# Run with a writable /tmp when the root filesystem is read-only
+ENTRYPOINT ["node", "dist/scripts/runDataSync.js"]
+
+# Stage 4: Runner
 FROM public.ecr.aws/amazonlinux/amazonlinux:2023 AS runner
 
 RUN rm -fr /var/cache/dnf/* && dnf clean all && dnf -y update && dnf -y install \

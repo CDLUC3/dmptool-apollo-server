@@ -92,29 +92,23 @@ afterAll(() => {
 });
 
 describe('createOpenSearchServerlessClient', () => {
-  it('uses the test/dev host override without AWS signer when NODE_ENV is set', () => {
+  it('builds an unsigned client when sign is false', () => {
     const config: OpenSearchServerlessConfig = {
-      node: 'https://test.aoss.example.com:9200',
+      node: 'https://test.aoss.example.com:9200', region: 'us-west-2', sign: false,
     };
 
     createOpenSearchServerlessClient(config);
 
     expect(mockAwsSigv4Signer).not.toHaveBeenCalled();
-    expect(mockClientCtor).toHaveBeenCalledWith(
-      expect.objectContaining({
-        node: config.node,
-      }),
-    );
+    expect(mockClientCtor).toHaveBeenCalledWith({ node: config.node });
   });
 
-  it('uses AwsSigv4Signer in production mode', () => {
-    process.env.NODE_ENV = 'production';
-
-    createOpenSearchServerlessClient({ node: 'https://example.com:9200' });
+  it('signs for aoss in the configured region when sign is true', () => {
+    createOpenSearchServerlessClient({ node: 'https://example.com:9200', region: 'eu-west-1', sign: true });
 
     expect(mockAwsSigv4Signer).toHaveBeenCalledWith(
       expect.objectContaining({
-        region: 'us-west-2',
+        region: 'eu-west-1',
         service: 'aoss',
         getCredentials: expect.any(Function),
       }),
@@ -375,6 +369,8 @@ describe('OpenSearchError', () => {
 describe('OpenSearch class', () => {
   const serverlessConfig: OpenSearchServerlessConfig = {
     node: 'https://test.aoss.example.com:9200',
+    region: 'us-west-2',
+    sign: false,
   };
 
   describe('constructor', () => {

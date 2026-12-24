@@ -45,8 +45,11 @@ export const awsConfig = {
     awsService: process.env.OPENSEARCH_SERVICE || null,
   },
 
+  // OpenSearch Serverless collection for this environment (index names are constants, see searchIndexes.ts)
   opensearchServerless: {
     node: process.env.OPENSEARCH_SERVERLESS_NODE || 'https://host.docker.internal:9200',
+    region: process.env.AWS_REGION || 'us-west-2',
+    sign: !['development', 'test'].includes(process.env.NODE_ENV),
   }
 }
 

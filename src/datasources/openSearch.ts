@@ -40,6 +40,9 @@ export interface SearchHit {
 
 export interface OpenSearchServerlessConfig {
   node: string;
+  region: string;
+  // Sign requests with SigV4 for AWS. Off for the local OpenSearch container.
+  sign: boolean;
 }
 
 export interface OpenSearchConfig {
@@ -55,15 +58,13 @@ export interface OpenSearchConfig {
 }
 
 export function createOpenSearchServerlessClient(config: OpenSearchServerlessConfig): Client {
-  if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
-    return new Client({
-      node: config.node,
-    });
+  if (!config.sign) {
+    return new Client({ node: config.node });
   }
 
   return new Client({
     ...AwsSigv4Signer({
-      region: 'us-west-2',
+      region: config.region,
       service: 'aoss', // OpenSearch Serverless
       getCredentials: fromNodeProviderChain(),
     }),

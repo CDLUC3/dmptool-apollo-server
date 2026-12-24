@@ -40,6 +40,8 @@ export function mockAppConfigs() {
       },
       opensearchServerless: {
         node: 'https://test.aoss.example.com:9200',
+        region: 'us-west-2',
+        sign: false,
       },
     },
     getDynamoConnectionParams: jest.fn().mockReturnValue({

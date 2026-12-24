@@ -3,6 +3,12 @@
 ## v0.1.0
 
 ### Added
+- Added scheduled re3data and ROR data syncs with one entry point, `runDataSync <re3data|ror>` (`npm run sync:re3data`, `npm run sync:ror`, and `npm run sync:dev` for a local dry run). Each job builds a complete snapshot, writes it to a new index and then moves its alias (`re3data`, `affiliations`) in the environment's OpenSearch Serverless collection, so searches never see a half-built index [#350]
+- Added the monthly ROR affiliation sync: it streams the latest ROR data dump from Zenodo, updates ROR-backed affiliations and their labels, marks ROR IDs that left the release `rorStatus = 'missing'`, and stops when more than 1% of the ROR affiliations go missing at once [#350]
+- Added a MySQL lock for the sync jobs (`syncJobStatus`) and `MySqlModel.queryOrThrow` for queries whose errors must not look like an empty result. The DMP sync uses the lock too: a `RUNNING` lock older than 24 hours is taken over, and a failed run no longer saves its cursor [#350]
+- Added `affiliations.displayNameIsCustom`, so the ROR sync never overwrites a display name an admin chose. It is set when a ROR affiliation is created with a display name other than the generated one, and whenever an affiliation's display name is changed. Needs the `2026-12-17-1000-add-display-name-is-custom-to-affiliations.sql` migration [#350]
+- Added optional environment variables `RE3DATA_API_BASE` and `ROR_RELEASE_URL` (to point the syncs at a mirror) and `ROR_MAX_NEW_MISSING_SHARE` (a decimal from 0 to 1, default `0.01`) [#350]
+- Added a `sync` target to `Dockerfile.aws` for the data sync image, with `data-migrations/dataSync/publish.sh` and `smoke.sh` [#350]
 - Added resolver and schema to allow external OAuth connection info to be fetched and revoked
 - Added `ExternalOauthConnections` model
 - Added a new table to store OAuth access tokens for external systems
@@ -205,6 +211,9 @@
 - added data-migration to fix question JSON so that `"selected": 0` is now `"selected": false` (and `1` -> `true`).
 
 ### Updated
+- Updated the server to check its environment variables once at startup (`verifyServerConfig`) instead of when each config module is imported, so scripts don't log errors for variables they never use [#350]
+- Updated repository searches to read the `re3data` alias through the OpenSearch Serverless client, which now takes its region from `AWS_REGION` [#350]
+- Updated affiliation domains to drop a leading `www.` [#350]
 - Updated the publish plan resolver to add the work to the primary owner's ORCID record
 - Updated `findByAffiliationIdAndTerm` to use `modifiedDate` along with template `id` to sort based on the most recently modified templates [#98]
 - Allowed more than one affiliation to have the same email domain in the DB (unique key is now `emailDomain` + `affiliationId`). The app still blocks this for now
@@ -413,6 +422,7 @@
 - Updates to appease newer version of eslint
 
 ### Removed
+- Removed `data-migrations/dataSync/re3data-os-populate.ts` and the `re3data:sync` npm script, replaced by `npm run sync:re3data` [#350]
 - Removed `USER_AFFILIATION` from the `GuidanceSourceType` enum (GraphQL schema change). Guidance sources are now typed by the organization's role on the plan, whoever is viewing it, so nothing returned it except `getAllAvailableGuidanceForVersionedTemplate`, which now returns the user's own organization as `OTHER_AFFILIATION` like any other. Also updated the `BEST_PRACTICE` description, since best practice can come from any guidance group marked as best practice [#639]
 - Removed the placeholder email confirmation message (`sendEmailConfirmationNotification`) and the unused `UserEmail.confirmEmail`. Email confirmation is now handled by `dmptool-auth` (`/email-confirmation/token` and `/email-confirmation/confirm`) [#106]
 - Added `displayLogicAction` and `displayLogicMatchType` to `updateQuestion` resolver so that it doesn't fall back to default settings whenever a question is edited [#586]
@@ -447,6 +457,8 @@
 - Removed `ioredis` package
 
 ### Fixed
+- Fixed `addAffiliation` accepting any `rorId`: a super admin's ROR ID is lower-cased and must be a canonical ROR ID, or the mutation returns a `rorId` error [#350]
+- Fixed the DMP sync's lock treating a database error as "another run holds the lock" [#350]
 - Fixed `process.sh` ordering migrations differently depending on locale
 - Fixed seed question JSON using `0` instead of `false`
 - Fixed seed customizations pointing at editable sections/questions instead of published ones

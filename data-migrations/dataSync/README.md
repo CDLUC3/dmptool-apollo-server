@@ -1,90 +1,124 @@
-# Data Synchronization Scripts
+# Scheduled data sync jobs
 
-The system makes use of several externally managed data sources. These sources need to be periodically synchronized with the Apollo Server.
+Two monthly jobs keep the search indexes in an environment's OpenSearch Serverless collection up to
+date. Both run from one image (`Dockerfile.aws`, target `sync`) through one entry point,
+`src/scripts/runDataSync.ts`:
 
-To add a new synchronization script, add a new file here and then add an NPM script to the `package.json` file in the root of the project that will run the script.
+| Job | Source | Alias it publishes | Also writes |
+| --- | --- | --- | --- |
+| `re3data` | the re3data API (`https://www.re3data.org/api/v1`) | `re3data` | nothing |
+| `ror` | the latest ROR v2 data dump on Zenodo (record 6347574) | `affiliations` | `affiliations.rorStatus`, `successorUri`, and generated `displayName`/`searchName` in MySQL |
 
-The AWS environment has a scheduled ECS task that runs these scripts. Once you've added your new script, to this directory and the NPM script, you will need to add a line to the `src/dataSync/start.sh` file in the [dmptool-infrastructure repo](https://github.com/CDLUC3/dmptool-apollo-server#) that runs the NPM script. Then run the `build_publish.sh` script in that same directory to deploy the updated image to the AWS ECR.
+Each environment has its own collection, so the alias names are the same everywhere and each index
+has exactly one writer.
 
-Be sure to add any new ENV variables you may need to the `config/[env]/ecs/dataSync.yaml` file in the dmptool-infrastructure repo!
-
-The scripts can be run manually as well. See the documentation in that dmptool-infrastructure repo for more details.
-
-## re3data repositories
-
-This README explains the `re3data-os-populate.ts` migration script found in `data-migrations/`.
-
-Purpose
-- Sync repository metadata from the re3data API (`https://www.re3data.org/api/v1`) into OpenSearch.
-- Uses a blue-green deployment strategy for indices: creates a new index with a numeric suffix using a configured prefix (default `re3data-idx` → `re3data-idx1`, `re3data-idx2`, ...). After indexing completes, it atomically swaps the alias (default `re3data`) to point to the new index and deletes old prefix-matching indices.
-
-Why blue-green?
-- Zero-downtime swaps: the alias is updated atomically so consumers using the alias see no partial data.
-- Allows a safe full reindex and then swap when ready.
-
-Key behaviors
-- Creates a new index using the configured prefix and the next numeric suffix.
-- Indexes documents in bulk.
-- After successful indexing, atomically updates alias to the new index and removes old indices matching the prefix.
-- Has a `--dry-run` mode that prints what it would do (index creation and alias updates are skipped).
-- Verbose logging via `--verbose`.
-
-CLI options
-The script accepts the following options (also available via environment variables for some):
-
-- `--node` (string) — OpenSearch node URL. Equivalent env var: `OPENSEARCH_NODE`. Default: `http://localhost:9200`.
-- `--index` (string) — Index name prefix. Equivalent env var: `OPENSEARCH_INDEX`. Default: `re3data-idx`.
-- `--alias` (string) — Alias name to swap. Equivalent env var: `OPENSEARCH_ALIAS`. Default: `re3data`.
-- `--batch-size` (number) — Bulk batch size for OpenSearch. Default: `100`.
-- `--limit` (number) — Limit the number of repositories processed (helpful for testing).
-- `--dry-run` (flag) — Do not create index, do not update aliases or delete old indices; instead print the actions that would be taken.
-- `--verbose` (flag) — More logging.
-
-Environment variables
-- `RE3DATA_API_BASE` — change the re3data API base URL (default `https://www.re3data.org/api/v1`).
-- `OPENSEARCH_NODE` — OpenSearch endpoint (overridable via `--node`).
-- `OPENSEARCH_INDEX` — Index prefix (overridable via `--index`).
-- `OPENSEARCH_ALIAS` — Alias name (overridable via `--alias`).
-- `OPENSEARCH_BATCH_SIZE` — Batch size default (overridable via `--batch-size`).
-
-Examples
-
-1) Dry-run: show what will happen (safe):
+## Running
 
 ```bash
-# Dry-run: processes only 1 repo, prints alias actions and does not create indices
-npm run re3data:sync -- --dry-run --limit=1 --verbose
+# Against the compiled build (what the scheduled tasks run)
+npm run build
+npm run sync:re3data -- --dry-run
+npm run sync:ror -- --dry-run
+
+# From source with your .env (local development)
+npm run sync:dev -- re3data --dry-run --limit=5 --verbose
+npm run sync:dev -- ror --file=src/services/__tests__/fixtures/ror-v2.json --verbose
 ```
 
-Output will include a selected new index name and alias actions (e.g., remove old prefix indices then add alias to new index).
+| Flag | Meaning |
+| --- | --- |
+| `--dry-run` | Build and count the snapshot. Nothing is written to OpenSearch or MySQL, and no lock is taken. |
+| `--limit=N` | re3data only: the first N repositories. Implies `--dry-run`. |
+| `--verbose` | Log every document. |
+| `--file=PATH` | ror only: read a local ROR v2 JSON file instead of downloading. Implies `--dry-run`. |
+| `--record-id=ID` | ror only: a specific Zenodo release instead of the latest. Implies `--dry-run`. |
 
-2) Real run: index data and swap alias (destructive changes to OpenSearch indices):
+Exit code 0 means success; 1 means bad arguments, the lock is held by another run, or the run failed.
 
-```bash
-# Note: Ensure OPENSEARCH_NODE is reachable and writable. This will create an index and delete old ones.
-npm run re3data:sync -- --limit=0 --node=http://localhost:9200 --index=re3data-idx --alias=re3data
-```
+## Settings
 
-- `--limit=0` means no artificial limit — the script will process all repositories returned by the API. Use caution when running without `--dry-run`.
+| Variable | Used for |
+| --- | --- |
+| `OPENSEARCH_SERVERLESS_NODE` | The environment's collection endpoint |
+| `AWS_REGION` | SigV4 signing region (default `us-west-2`) |
+| `NODE_ENV` | `production` signs requests; `development`/`test` talk to the local container unsigned |
+| `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` | The lock and, for `ror`, the affiliations table |
+| `LOG_LEVEL` | Log level (default `info`) |
+| `RE3DATA_API_BASE` | Optional: another re3data API, such as a mirror (default `https://www.re3data.org/api/v1`) |
+| `ROR_RELEASE_URL` | Optional: another Zenodo record for the ROR dump; it must be on `https://zenodo.org` (default `https://zenodo.org/api/records/6347574`) |
+| `ROR_MAX_NEW_MISSING_SHARE` | Optional: the share of ROR affiliations that may go missing in one run before it stops, as a decimal from 0 to 1 such as `0.05` (default `0.01`). Anything else fails the ror job before it downloads the release |
 
-3) Use environment variables instead of CLI options:
+Everything else is fixed in code (`src/config/dataSyncConfig.ts`, `src/config/searchIndexes.ts`).
+The alias names stay fixed because the collection's access policies in uc3-ops-aoss grant each
+role access by index name (`re3data*`, `affiliations*`, `dmp*`).
 
-```bash
-export OPENSEARCH_NODE=http://localhost:9200
-export OPENSEARCH_INDEX=re3data-idx
-export OPENSEARCH_ALIAS=re3data
-npm run re3data:sync -- --dry-run --limit=10 --verbose
-```
+The MySQL account needs SELECT, INSERT and UPDATE on `syncJobStatus`; SELECT on `affiliations`,
+`users` and `projectFundings`; UPDATE on `affiliations`; and CREATE TEMPORARY TABLES.
 
-Integration / dry-run test
-- The script's `--dry-run` option acts as an integration smoke test: it will select a next index name, fetch the repository list, prepare documents, and print the alias actions it would perform.
-- For a repeatable integration test that does not touch a live OpenSearch instance, run with `--dry-run` and `--limit` small.
+## How a publish works
 
-Notes & best practices
-- The script attempts to be defensive: when swapping aliases it only removes alias from indices that start with the configured prefix to avoid touching unrelated indices.
-- Cleanup removes all old prefix-matching indices after alias swap. If you'd prefer to keep the previous index for quick rollback, update `swapAliasToNewIndex` to preserve the most recent previous index (or implement a `--keep-old N` option).
-- Running the full script (no `--dry-run`) will create and delete indices in OpenSearch. Ensure you have backups or are operating on a staging cluster if you want to be cautious.
+1. Take the job's lock: one row in `syncJobStatus`, set to `RUNNING` by a single conditional UPDATE.
+   A `RUNNING` row older than 24 hours is treated as left by a crashed task and taken over.
+2. Build the snapshot. The ROR dump is downloaded (size and MD5 checked) and streamed through
+   `unzip -p` into the parser, so memory holds the normalized records, not the raw JSON.
+   Source requests and bulk writes are retried up to 6 times, waiting 1, 2, 4, 8 and 16 s. A source
+   request is retried with its body, so a download that breaks off or stalls (no data for 2
+   minutes) starts again from the beginning.
+3. Refuse to publish an empty snapshot, or one under 95% of the current generation's count.
+4. Write a new generation `<alias>-idx-<epochMs>` in bulk requests (at most 1000 documents and
+   5 MiB each, 3 at a time), retrying throttled items, then wait until every document is searchable.
+5. For `ror`, apply the MySQL changes in one transaction (labels can swap under the unique key; any
+   row edited since it was read rolls the whole change back). Labels an admin has set
+   (`displayNameIsCustom = 1`) are never regenerated. A row whose new label would equal another
+   row's label (ignoring case and accents, as the unique key does) keeps its current label; the
+   run logs these `collisions` and a sample of `relabels` (every one in a dry run, 100 to a log
+   line; `collisions`, `newlyMissing` and `malformed` stay at a sample of 50), so review a dry run's
+   before the first publish.
+   A ROR ID that is no longer in the dump is marked `rorStatus = 'missing'`. If more than 1% of
+   the ROR affiliations go missing in one run, the release is probably broken, so the run stops
+   before writing anything. A URI that looks like ROR but isn't a canonical ROR ID
+   (`https://ror.org/0` and 8 lower-case letters or digits) is left alone and logged as
+   `malformed`.
+6. Move the alias to the new generation in one request. The replaced generation is kept for
+   rollback; older unaliased generations are deleted.
+7. Mark the lock `COMPLETED`, or `FAILED` with the error.
 
-Troubleshooting
-- "Index creation failed" or OpenSearch errors: Verify `OPENSEARCH_NODE` is correct and reachable. Check OpenSearch logs for details.
-- If `--dry-run` shows alias actions that reference unexpected indices, verify the `--index` prefix and existing indices in OpenSearch.
+## Recovering
+
+- **A run failed:** the lock row is `FAILED` with `errorMessage`; the alias still points at the old
+  generation (unless the log says "Alias swap outcome unknown", in which case check the alias first).
+  The next scheduled run starts normally. For `ror`, the affiliation changes are committed just
+  before the alias swap, so if the swap itself failed, MySQL already has the new labels and statuses
+  while search serves the old generation until the next successful run.
+- **"Data sync published, but its success could not be recorded":** the new generation is live and
+  its MySQL changes are committed; only the lock row still says `RUNNING`. First confirm in ECS that
+  no data sync task for this job is running (a later run may have taken the lock over). Then record
+  the success, so the status doesn't show a failure; the `RUNNING` check leaves a later run's status
+  alone:
+  `UPDATE syncJobStatus SET status='COMPLETED', lastSuccessAt=NOW(), failureCount=0, errorMessage=NULL, modified=NOW() WHERE jobName='ror' AND status='RUNNING';`
+  (or `'re3data'`).
+- **The lock is stuck in `RUNNING`:** first confirm in ECS that no data sync task for this job is
+  running. Then release it:
+  `UPDATE syncJobStatus SET status='FAILED' WHERE jobName='ror';` (or `'re3data'`). After 24 hours a
+  new run takes it over anyway.
+- **"N of M ROR affiliations are newly missing from the release":** compare the release with the
+  previous one (`--record-id` with `--dry-run` logs the `newlyMissing` sample). If ROR really
+  withdrew that many records (or the database is small, where a few stale IDs are already 1%),
+  publish once with `ROR_MAX_NEW_MISSING_SHARE` raised in the task's environment, such as `0.05` in
+  a container override.
+- **"Affiliations changed during the sync":** an admin edited an affiliation while the run was
+  building. Nothing was written; run it again.
+- **"New affiliation labels clash with other rows"** or **"... clash with each other":** the error
+  names each row and the row that already has the label, or the rows that would share it. Nothing was written. Rename one of them (as an admin, which marks the name
+  custom), then run it again.
+- **`malformed` URIs in the log:** fix the URI by hand. Until then the sync leaves the row alone.
+- **Roll back a bad publish:** disable the schedule, then move the alias back to the kept generation in
+  one `_aliases` request (`remove` the current index, `add` the previous one). Check reads before
+  re-enabling.
+
+## Building the image
+
+`data-migrations/dataSync/publish.sh <repository_uri> <revision> <latest_tag>` builds the `sync`
+target for `linux/amd64`, tags it `dataSync-<first 7 of revision>` and `<latest_tag>`, runs
+`smoke.sh` (no network, read-only root filesystem with a writable `/tmp`, non-root user) and pushes
+both tags. The CodeBuild project and the manual script in dmptool-infrastructure both call it.

@@ -1,6 +1,6 @@
 // Run options and fixed settings for the scheduled data sync jobs (src/scripts/runDataSync.ts)
 
-export const SYNC_JOB_NAMES = ['re3data'] as const;
+export const SYNC_JOB_NAMES = ['re3data', 'ror'] as const;
 export type SyncJobName = typeof SYNC_JOB_NAMES[number];
 
 export interface RunOptions {
@@ -11,6 +11,10 @@ export interface RunOptions {
   limit: number;
   // Print each document
   verbose: boolean;
+  // ror: read a local ROR v2 JSON file instead of downloading the release (dry run only)
+  file?: string;
+  // ror: a specific Zenodo release instead of the latest (dry run only)
+  recordId?: string;
 }
 
 // The sources the syncs read. Set these only to point at a mirror or a test server.
@@ -21,6 +25,19 @@ export const ROR_RELEASE_URL = process.env.ROR_RELEASE_URL || 'https://zenodo.or
 
 export const SYNC_HTTP_TIMEOUT_MS = 120_000;
 export const SYNC_VISIBILITY_TIMEOUT_MS = 180_000;
+// ROR IDs that disappear from the registry between runs are marked missing. A few are normal (ROR
+// deletes records, or an admin saved a wrong ROR ID), but more than this share of the ROR-backed
+// affiliations at once points at a broken release: stop and investigate. ROR_MAX_NEW_MISSING_SHARE
+// (a plain decimal from 0 to 1) overrides it, to publish once after a genuine mass withdrawal or in a
+// small database. Read when the ror job runs, so a bad value fails only that job.
+export function rorMaxNewMissingShare(value = process.env.ROR_MAX_NEW_MISSING_SHARE): number {
+  if (value === undefined || value === "") return 0.01;
+  // Not Number(), which reads "" and " " as 0 and "0x1" as 1
+  if (!/^(0(\.\d+)?|1(\.0+)?|\.\d+)$/.test(value)) {
+    throw new Error(`ROR_MAX_NEW_MISSING_SHARE must be a decimal from 0 to 1, such as 0.05, not "${value}"`);
+  }
+  return Number(value);
+}
 
 // A Zenodo record ID
 export const ZENODO_RECORD_ID = /^[1-9]\d*$/;

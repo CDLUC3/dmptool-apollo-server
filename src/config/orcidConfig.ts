@@ -1,13 +1,3 @@
-import { verifyCriticalEnvVariable } from "../utils/helpers.js";
-
-// Verify these critical variables on startup!
-verifyCriticalEnvVariable('ORCID_CLIENT_ID');
-verifyCriticalEnvVariable('ORCID_CLIENT_SECRET');
-verifyCriticalEnvVariable('ORCID_API_BASE_URL');
-verifyCriticalEnvVariable('ORCID_AUTH_BASE_URL');
-verifyCriticalEnvVariable('ORCID_API_PATH');
-verifyCriticalEnvVariable('ORCID_TOKEN_PATH');
-verifyCriticalEnvVariable('ORCID_SALT');
 
 export const OrcidConfig = {
   clientId: process.env.ORCID_CLIENT_ID,

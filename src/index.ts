@@ -11,7 +11,7 @@ import { healthcheck } from './controllers/healthcheck.js';
 import { attachApolloServer } from './middleware/express.js';
 import { MySQLConnection } from './datasources/mysql.js';
 import { Cache } from './datasources/cache.js';
-import { verifyCriticalEnvVariable } from './utils/helpers.js';
+import { verifyServerConfig } from './config/verifyServerConfig.js';
 import corsConfig from './config/corsConfig.js';
 import { DMPHubAPI } from "./datasources/dmphubAPI.js";
 import { EZIDAPI } from "./datasources/EZIDAPI.js";
@@ -20,7 +20,7 @@ import { awsConfig } from "./config/awsConfig.js";
 import { requireAuth, validateClaims } from "./middleware/auth.js";
 import {csrfMiddleware} from "./middleware/csrf.js";
 
-verifyCriticalEnvVariable('NODE_ENV');
+verifyServerConfig();
 console.log(`DMPTool Apollo server backend starting in ${process.env.NODE_ENV} mode.`)
 
 const PORT: number = process.env.PORT ? parseInt(process.env.PORT) : 4000;

@@ -143,13 +143,6 @@ export function validateURL(url: string): boolean {
   return true;
 }
 
-// Helper that will log and error and terminate the Node process if a critical env variable is missing.
-export function verifyCriticalEnvVariable(variable: string): void {
-  if (process.env[variable] === undefined) {
-    console.log(Error(`FATAL ERROR: No ${variable} defined in the environment!`));
-  }
-}
-
 // Increment a version number that is a string with a `v` prefix (e.g. v1)
 export function incrementVersionNumber(version: string): string {
   // Extract the numeric part using a regular expression

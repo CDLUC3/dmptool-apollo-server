@@ -1,17 +1,10 @@
 import * as dotenv from 'dotenv';
-import { verifyCriticalEnvVariable } from "../utils/helpers.js";
 import { ConnectionParams } from "@dmptool/utils";
 import { Logger } from "pino";
 
 dotenv.config();
 
 const isTest = process.env.NODE_ENV === 'test';
-
-if (process.env.NODE_ENV === 'production') {
-  verifyCriticalEnvVariable('MYSQL_HOST');
-  verifyCriticalEnvVariable('MYSQL_USER');
-  verifyCriticalEnvVariable('MYSQL_PASSWORD');
-}
 
 export const mysqlGeneralConfig = {
   queueLimit: Number(process.env.MYSQL_QUEUE_LIMIT) || 100,

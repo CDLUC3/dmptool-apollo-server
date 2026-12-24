@@ -1,11 +1,7 @@
 import * as dotenv from 'dotenv';
-import { verifyCriticalEnvVariable } from "../utils/helpers.js";
 import { RedisClientOptions } from "@keyv/redis";
 
 dotenv.config();
-
-verifyCriticalEnvVariable('CACHE_HOST');
-verifyCriticalEnvVariable('CACHE_PORT');
 
 // Only use TLS when not running in the local docker env
 const isLocal: boolean = ['development', 'test'].includes(process.env.NODE_ENV);

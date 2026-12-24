@@ -1,26 +1,8 @@
 import * as dotenv from 'dotenv';
-import { verifyCriticalEnvVariable } from '../utils/helpers.js';
 import { DynamoConnectionParams } from "@dmptool/utils";
 import { Logger } from "pino";
 
 dotenv.config();
-
-if (!['development', 'test'].includes(process.env.NODE_ENV)) {
-  verifyCriticalEnvVariable('SES_ENDPOINT');
-  verifyCriticalEnvVariable('SES_ACCESS_ID');
-  verifyCriticalEnvVariable('SES_ACCESS_SECRET');
-  verifyCriticalEnvVariable('SES_BOUNCE_EMAIL_ADDRESS');
-  verifyCriticalEnvVariable('SES_BOUNCED_EMAIL_BUCKET');
-  verifyCriticalEnvVariable('DYNAMO_TABLE_NAME');
-
-  verifyCriticalEnvVariable('OPENSEARCH_HOST');
-  verifyCriticalEnvVariable('OPENSEARCH_PORT');
-  verifyCriticalEnvVariable('OPENSEARCH_USE_SSL');
-  verifyCriticalEnvVariable('OPENSEARCH_VERIFY_CERTS');
-  verifyCriticalEnvVariable('OPENSEARCH_AUTH_TYPE');
-  verifyCriticalEnvVariable('OPENSEARCH_REGION');
-  verifyCriticalEnvVariable('OPENSEARCH_SERVICE');
-}
 
 export const awsConfig = {
   // Basic AWS config

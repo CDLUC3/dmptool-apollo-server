@@ -8,7 +8,6 @@ const {
   validateEmail,
   capitalizeFirstLetter,
   stringToArray,
-  verifyCriticalEnvVariable,
   incrementVersionNumber,
   validateURL,
   getCurrentDate,
@@ -199,21 +198,6 @@ describe('removeNullAndUndefinedFromJSON', () => {
     expect(removeNullAndUndefinedFromJSON('1')).toBe('1');
     expect(removeNullAndUndefinedFromJSON('"test"')).toBe('"test"');
     expect(removeNullAndUndefinedFromJSON('true')).toBe('true');
-  });
-});
-
-describe('Verify critical env variables', () => {
-  test('does not log an error if the specified variable exist', () => {
-    const logSpy = jest.spyOn(global.console, 'log').mockImplementation(() => { return null });
-    verifyCriticalEnvVariable('NODE_ENV');
-    expect(logSpy).not.toHaveBeenCalled();
-    logSpy.mockRestore();
-  });
-  test('logs an error if the specified variable does not exist', () => {
-    const logSpy = jest.spyOn(global.console, 'log').mockImplementation(() => { return null });
-    verifyCriticalEnvVariable('TEST_SECRET');
-    expect(logSpy).toHaveBeenCalled();
-    logSpy.mockRestore();
   });
 });
 

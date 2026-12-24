@@ -1,14 +1,4 @@
-import { verifyCriticalEnvVariable } from "../utils/helpers.js";
 import { EnvironmentEnum } from "@dmptool/utils";
-
-// Verify these critical variables on startup!
-verifyCriticalEnvVariable('DOMAIN');
-verifyCriticalEnvVariable('APP_NAME');
-verifyCriticalEnvVariable('DEFAULT_AFFILIATION_URI');
-verifyCriticalEnvVariable('DMP_ID_SHOULDER');
-verifyCriticalEnvVariable('TOKEN_ISSUER');
-verifyCriticalEnvVariable('TOKEN_AUDIENCES');
-verifyCriticalEnvVariable('ACCESS_TOKEN_NAME');
 
 // Get the application environment code. This can differ from the NODE_ENV which bears special
 // meaning for Node applictions. For example when we deploy to the AWS development environment,

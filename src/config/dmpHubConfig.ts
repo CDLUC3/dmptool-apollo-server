@@ -1,9 +1,3 @@
-import { verifyCriticalEnvVariable } from "../utils/helpers.js";
-
-// Verify these critical variables on startup!
-verifyCriticalEnvVariable('DMPHUB_AUTH_URL');
-verifyCriticalEnvVariable('DMPHUB_API_CLIENT_ID');
-verifyCriticalEnvVariable('DMPHUB_API_CLIENT_SECRET');
 
 export const DMPHubConfig = {
   dmpHubAuthURL: process.env.DMPHUB_AUTH_URL,

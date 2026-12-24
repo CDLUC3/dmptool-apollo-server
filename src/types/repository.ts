@@ -57,6 +57,8 @@ export interface OpenSearchRe3DataRecord {
   contact?: string;
   uri?: string;
   repository_types?: string[];
+  // The field the re3data sync writes; repository searches aggregate on it
+  repositoryTypes?: string[];
   subjects?: string[];
   provider_types?: string[];
   keywords?: string[];
@@ -68,6 +70,8 @@ export interface OpenSearchRe3DataRecord {
   software?: string[];
   created?: string;
   modified?: string;
+  // When the sync fetched the record
+  synDate?: string;
 }
 
 /**
@@ -99,7 +103,7 @@ export interface BaseRepository {
  * Convert OpenSearch record (snake_case) to camelCase
  * Used by openSearchService when fetching re3data repositories
  * Note: Handles both snake_case (expected format) and camelCase
- * (current format from re3data-os-populate.ts) for compatibility
+ * (the format the re3data data sync writes) for compatibility
  */
 export function convertRe3DataToCamelCase(
   record: OpenSearchRe3DataRecord,

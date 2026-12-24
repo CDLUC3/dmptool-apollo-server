@@ -2,6 +2,7 @@ import { Client } from "@opensearch-project/opensearch";
 import { MyContext } from '../context.js';
 import { OpenSearchWork, WorkType } from '../types.js';
 import { awsConfig } from '../config/awsConfig.js';
+import { SEARCH_ALIASES } from '../config/searchIndexes.js';
 import { prepareObjectForLogs } from '../logger.js';
 import {
   createOpenSearchClient,
@@ -212,8 +213,8 @@ export class OpenSearchService {
 
     let response: unknown;
     try {
-      response = await this.client.search({
-        index: 're3data',
+      response = await this.searchClient.search({
+        index: SEARCH_ALIASES.re3data,
         body: {
           from,
           size: maxResults,
@@ -292,7 +293,7 @@ export class OpenSearchService {
         },
         sort: [
           { "name.keyword": { order: 'asc' } },
-          { "_id": { order: 'asc' } },  // Tiebreaker to ensure stable pagination
+          { "id": { order: 'asc' } },  // Tiebreaker to ensure stable pagination
         ],
       };
 
@@ -304,7 +305,7 @@ export class OpenSearchService {
       let response: unknown;
       try {
         response = await this.searchClient.search({
-          index: 're3data',
+          index: SEARCH_ALIASES.re3data,
           body,
         });
       } catch (err) {
@@ -386,7 +387,7 @@ export class OpenSearchService {
         };
 
       response = await this.searchClient.search({
-        index: 're3data',
+        index: SEARCH_ALIASES.re3data,
         body,
       });
 
@@ -445,7 +446,7 @@ export class OpenSearchService {
       };
 
       response = await this.searchClient.search({
-        index: 're3data',
+        index: SEARCH_ALIASES.re3data,
         body,
       });
     } catch (err) {

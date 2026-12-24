@@ -2,7 +2,9 @@
 
 # Configuration
 ENDPOINT="http://localhost:9200"
-INDEX_NAME="re3data-idx1"
+# Named like the sync's generations (<alias>-idx-<number>) so the first local re3data sync moves the
+# alias off it and deletes it
+INDEX_NAME="re3data-idx-0"
 ALIAS_NAME="re3data"
 
 echo "Deleting existing index (if it exists) to start fresh..."

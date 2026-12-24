@@ -39,6 +39,30 @@ describe('OpenSearchService', () => {
 
   const mockSearch = jest.fn<(...args: any[]) => Promise<any>>();
   let service: InstanceType<typeof OpenSearchService>;
+  it('routes all repository calls to the re3data alias and works to the domain', async () => {
+    const alias = 're3data';
+    const env = jest.replaceProperty(process, 'env', { ...process.env, OPENSEARCH_AUTH_TYPE: 'aws' });
+    const response = { body: { hits: { hits: [], total: 0 }, aggregations: { unique_types: { buckets: [] }, unique_subjects: { buckets: [] } } } };
+    const domain = jest.fn<() => Promise<any>>().mockResolvedValue(response);
+    const collection = jest.fn<() => Promise<any>>().mockResolvedValue(response);
+    try {
+      mockCreateOpenSearchClient.mockReturnValue({ search: domain });
+      mockCreateOpenSearchServerlessClient.mockReturnValue({ search: collection });
+      const aws = new OpenSearchService();
+      await aws.findRe3Data('test', mockContext, [], null, 10, 0);
+      await aws.findRe3DataByURIs(mockContext, ['uri']);
+      await aws.findRe3DataSubjects(mockContext, true, 10);
+      await aws.findRe3DataRepositoryTypes(mockContext, true, 10);
+      expect(collection).toHaveBeenCalledTimes(4);
+      for (let i = 1; i <= 4; i++) expect(collection).toHaveBeenNthCalledWith(i, expect.objectContaining({ index: alias }));
+      expect(domain).not.toHaveBeenCalled();
+      await aws.findWorkByIdentifier('reference', mockContext, '10.1234/example', 10);
+      expect(domain).toHaveBeenCalledTimes(1);
+    } finally {
+      env.restore();
+    }
+  });
+
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -585,7 +609,7 @@ describe('OpenSearchService', () => {
           query: { terms: { uri: uris } },
           sort: [
             { 'name.keyword': { order: 'asc' } },
-            { '_id': { order: 'asc' } },
+            { 'id': { order: 'asc' } },
           ],
         },
       });
@@ -641,7 +665,7 @@ describe('OpenSearchService', () => {
           query: { terms: { uri: uris } },
           sort: [
             { 'name.keyword': { order: 'asc' } },
-            { '_id': { order: 'asc' } },
+            { 'id': { order: 'asc' } },
           ],
           search_after: lastHitSort,
         },

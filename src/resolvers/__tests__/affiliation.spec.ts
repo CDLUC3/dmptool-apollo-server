@@ -657,6 +657,51 @@ describe('affiliation resolver', () => {
       // Resolver calls addError and returns the instance — no top-level GraphQL error
       expect(result.body.singleResult.errors).toBeUndefined();
     });
+
+    // A superAdmin's ROR ID becomes the URI only when it is canonical, so the ROR sync can match it
+    const addAsSuperAdmin = async (rorId: string, used: unknown = null) => {
+      const instance = buildMockAffiliation({ id: null, uri: null, errors: {} as Record<string, string> });
+      instance.addError.mockImplementation((key: string, msg: string) => { instance.errors[key] = msg; });
+      instance.hasErrors.mockImplementation(() => Object.keys(instance.errors).length > 0);
+      instance.create.mockResolvedValue(buildMockAffiliation({ id: 99, uri: rorId }));
+      (Affiliation as unknown as jest.Mock).mockImplementation(() => instance);
+      (Affiliation.findByURI).mockResolvedValue(used);
+      const gql = query.replace('general', 'general\n              rorId');
+      const result = await executeQuery(gql, { input: buildAffiliationInput({ rorId }) }, superAdminToken);
+      return { instance, result };
+    };
+
+    test.each([
+      ['a canonical ROR ID', 'https://ror.org/03yrm5c26', 'https://ror.org/03yrm5c26'],
+      ['upper case and spaces', ' https://ror.org/03YRM5C26 ', 'https://ror.org/03yrm5c26'],
+    ])('accepts %s from a superAdmin and stores it as the URI', async (_case, rorId, uri) => {
+      const { instance, result } = await addAsSuperAdmin(rorId);
+      expect(instance.uri).toBe(uri);
+      expect(Affiliation.findByURI).toHaveBeenCalledWith(expect.any(String), expect.anything(), uri);
+      expect(instance.create).toHaveBeenCalledTimes(1);
+      expect(result.body.singleResult.data.addAffiliation.id).toBe(99);
+    });
+
+    test.each([
+      ['a trailing slash', 'https://ror.org/03yrm5c26/'],
+      ['http', 'http://ror.org/03yrm5c26'],
+      ['a bare ID', '03yrm5c26'],
+      ['another site', 'https://example.org/03yrm5c26'],
+    ])('returns a rorId error for a ROR ID with %s, without saving', async (_case, rorId) => {
+      const { instance, result } = await addAsSuperAdmin(rorId);
+      expect(result.body.singleResult.errors).toBeUndefined();
+      expect(result.body.singleResult.data.addAffiliation.errors.rorId)
+        .toBe('Enter the ROR ID as a URL, like https://ror.org/03yrm5c26.');
+      expect(Affiliation.findByURI).not.toHaveBeenCalled();
+      expect(instance.create).not.toHaveBeenCalled();
+    });
+
+    it('returns a rorId error when the ROR ID is already used', async () => {
+      const { instance, result } = await addAsSuperAdmin('https://ror.org/03yrm5c26', buildMockAffiliation());
+      expect(result.body.singleResult.data.addAffiliation.errors.rorId)
+        .toBe('This ROR id is already in use by another affiliation.');
+      expect(instance.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('Mutation.updateAffiliation', () => {

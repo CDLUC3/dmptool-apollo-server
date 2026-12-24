@@ -77,14 +77,33 @@ describe('Affiliation', () => {
   });
 });
 
+describe('displayNameIsCustom', () => {
+  test.each([
+    [undefined, false],
+    [0, false],
+    [1, true],
+    [true, true],
+  ])('reads %p as %p', (value, expected) => {
+    expect(new Affiliation({ displayNameIsCustom: value }).displayNameIsCustom).toBe(expected);
+  });
+});
+
 describe('prepForSave', () => {
+  it('derives the display domain and search name with the shared helpers', () => {
+    const affiliation = new Affiliation({ displayName: 'Uni of X', homepage: 'https://www.Uni.edu/about', acronyms: ['UX'] });
+    affiliation.prepForSave();
+
+    expect(affiliation.displayDomain).toEqual('uni.edu');
+    expect(affiliation.searchName).toEqual('Uni of X | uni.edu | UOX | UX');
+  });
+
   it('sets the appropriate defaults', () => {
     const displayName = casual.company_name;
     const homepage = casual.url;
     const acronyms = [casual.letter, casual.word, undefined];
     const aliases = [casual.words(2), casual.word, null];
     const affiliation = new Affiliation({ displayName, homepage, acronyms, aliases });
-    const domain = homepage.replace(/https?:\/\//, '').replace('/', '').toLowerCase();
+    const domain = homepage.replace(/https?:\/\//, '').replace('/', '').toLowerCase().replace(/^www\./, '');
     affiliation.prepForSave();
 
     expect(affiliation.name).toEqual(displayName);
@@ -284,10 +303,41 @@ describe('create', () => {
     await affiliation.create(context);
     expect(affiliation.errors['general']).toBeTruthy();
   });
+
+  test.each([
+    ['the generated label', 'https://ror.org/03yrm5c26', 'University of Virginia (virginia.edu)', false],
+    ['a label of its own', 'https://ror.org/03yrm5c26', '  UVA Library  ', true],
+    ['just the name, while it has a domain', 'https://ror.org/03yrm5c26', 'University of Virginia', true],
+  ])('a ROR affiliation created with %s saves displayNameIsCustom %#', async (_case, uri, displayName, expected) => {
+    Affiliation.findByURI = jest.fn<() => Promise<null>>().mockResolvedValue(null) as unknown as typeof Affiliation.findByURI;
+    Affiliation.findByName = jest.fn<() => Promise<null>>().mockResolvedValue(null) as unknown as typeof Affiliation.findByName;
+    Affiliation.findById = jest.fn<() => Promise<unknown>>().mockResolvedValue(affiliation) as unknown as typeof Affiliation.findById;
+    affiliation.uri = uri;
+    affiliation.displayName = displayName;
+    jest.spyOn(affiliation, 'isValid').mockResolvedValue(true);
+
+    await affiliation.create(context);
+
+    expect(insertQuery).toHaveBeenCalledWith(context, 'affiliations', expect.objectContaining({ displayNameIsCustom: expected }), 'Affiliation.create');
+  });
+
+  it('never flags a label on an affiliation that is not from ROR', async () => {
+    Affiliation.findByURI = jest.fn<() => Promise<null>>().mockResolvedValue(null) as unknown as typeof Affiliation.findByURI;
+    Affiliation.findByName = jest.fn<() => Promise<null>>().mockResolvedValue(null) as unknown as typeof Affiliation.findByName;
+    Affiliation.findById = jest.fn<() => Promise<unknown>>().mockResolvedValue(affiliation) as unknown as typeof Affiliation.findById;
+    affiliation.uri = undefined;
+    affiliation.displayName = 'Our Lab';
+    jest.spyOn(affiliation, 'isValid').mockResolvedValue(true);
+
+    await affiliation.create(context);
+
+    expect(insertQuery).toHaveBeenCalledWith(context, 'affiliations', expect.objectContaining({ displayNameIsCustom: false }), 'Affiliation.create');
+  });
 });
 
 describe('update', () => {
   const originalUpdate = Affiliation.update;
+  const originalFindById = Affiliation.findById;
   let updateQuery: jest.Mock<() => Promise<InstanceType<typeof Affiliation>>>;
   let affiliation;
 
@@ -329,6 +379,7 @@ describe('update', () => {
   afterEach(() => {
     jest.clearAllMocks();
     Affiliation.update = originalUpdate;
+    Affiliation.findById = originalFindById;
   });
 
   it('should return Affiliation with no errors if affiliation is valid', async () => {
@@ -340,6 +391,25 @@ describe('update', () => {
     const result = await affiliation.update(context);
     expect(localValidator).toHaveBeenCalledTimes(1);
     expect(Object.keys(result.errors).length).toBe(0);
+  });
+
+  test.each([
+    ['a changed display name', 'Old Name (old.edu)', false, '  New Name  ', true],
+    ['the same display name (after trimming)', 'Same Name (same.edu)', false, ' Same Name (same.edu) ', false],
+    ['an already custom name', 'Custom Name', true, 'Custom Name', true],
+    ['an already custom name being changed again', 'Custom Name', true, 'Other Name', true],
+  ])('saves displayNameIsCustom for %s', async (_case, storedName, storedCustom, newName, expected) => {
+    const stored = new Affiliation({ ...affiliation, displayName: storedName, displayNameIsCustom: storedCustom });
+    Affiliation.findById = jest.fn<() => Promise<unknown>>().mockResolvedValue(stored) as unknown as typeof Affiliation.findById;
+    jest.spyOn(affiliation, 'isValid').mockResolvedValue(true);
+    // Built from input, which never carries the flag
+    affiliation.displayNameIsCustom = false;
+    affiliation.displayName = newName;
+
+    await affiliation.update(context);
+
+    expect(updateQuery).toHaveBeenCalledWith(context, 'affiliations', expect.objectContaining({ displayNameIsCustom: expected }),
+      'Affiliation.update', ['ssoEmailDomains']);
   });
 });
 

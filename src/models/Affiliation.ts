@@ -5,6 +5,7 @@ import { VersionedTemplate } from "./VersionedTemplate.js";
 import { isNullOrUndefined, randomHex, validateURL } from "../utils/helpers.js";
 import { PaginatedQueryResults, PaginationOptions, PaginationOptionsForCursors, PaginationOptionsForOffsets, PaginationType } from "../types/general.js";
 import { prepareObjectForLogs } from "../logger.js";
+import { affiliationDomain, affiliationLabel, affiliationSearchName, ROR_ID_PATTERN } from "../utils/affiliationNames.js";
 
 export const DEFAULT_DMPTOOL_AFFILIATION_URL = 'https://dmptool.org/affiliations/';
 export const DEFAULT_ROR_AFFILIATION_URL = 'https://ror.org/';
@@ -36,6 +37,8 @@ export class Affiliation extends MySqlModel {
   public active: boolean;
   public provenance: AffiliationProvenance;
   public displayName: string;
+  // True once an admin sets the display name, so the ROR sync stops regenerating it
+  public displayNameIsCustom: boolean;
   public displayAbbreviation: string;
   public homepage: string;
   public displayDomain: string;
@@ -74,6 +77,7 @@ export class Affiliation extends MySqlModel {
     this.displayAbbreviation = options.displayAbbreviation;
     this.homepage = options.homepage;
     this.displayDomain = options.displayDomain;
+    this.displayNameIsCustom = Boolean(options.displayNameIsCustom);
     this.funder = options.funder ?? false;
     this.fundrefId = options.fundrefId
     this.types = options.types ?? [AffiliationType.OTHER];
@@ -124,14 +128,7 @@ export class Affiliation extends MySqlModel {
   // TODO: Remove searchName once we've migrated ROR data to OpenSearch
   // Convert the name, homepage, acronyms and aliases into a search string
   buildSearchName(): string {
-    const parts = [
-      this.displayName || this.name, // The user defined name or the ROR name
-      this.displayDomain || this.getDomain(), // The user defined domain or calc from ROR homepage
-      this.displayAbbreviation, // The user defined abbreviation
-      this.acronyms, // All ROR acronyms
-      this.aliases // All ROR aliases
-    ];
-    return parts.flat().filter(Boolean).join(' | ').substring(0, 249);
+    return affiliationSearchName(this);
   }
 
   buildAbbreviation(): string {
@@ -146,15 +143,9 @@ export class Affiliation extends MySqlModel {
       : this.displayName.replace(" ", "").slice(0, 4).toUpperCase();
   };
 
-  // Get the domain from the homepage
+  // Get the domain from the homepage. A homepage that isn't a URL is used as is.
   getDomain(): string {
-    try {
-      const url = new URL(this.homepage);
-      return url.hostname;
-    } catch {
-      // It's not a URL so just return as is
-      return this.homepage;
-    }
+    return affiliationDomain(this.homepage) ?? this.homepage;
   }
 
   // Perform tasks necessary to prepare the data to be saved
@@ -203,6 +194,12 @@ export class Affiliation extends MySqlModel {
       // Save the record and then fetch it
       this.prepForSave();
 
+      // The monthly ROR sync regenerates a ROR affiliation's label ("Name (domain)") unless it is
+      // custom. A label given here that isn't the generated one is the admin's, so keep it.
+      if (ROR_ID_PATTERN.test(this.uri ?? '')) {
+        this.displayNameIsCustom = this.displayName !== affiliationLabel(this.name, this.displayDomain || null, null);
+      }
+
       if (await this.isValid()) {
         const newId = await Affiliation.insert(
           context,
@@ -224,6 +221,11 @@ export class Affiliation extends MySqlModel {
     if (this.id) {
       const existing = await Affiliation.findById(reference, context, this.id);
       this.prepForSave();
+
+      // A display name an admin changes is theirs from now on: the ROR sync stops regenerating it.
+      // Callers build this from input that has no flag, so it comes from the stored row.
+      this.displayNameIsCustom = Boolean(existing.displayNameIsCustom)
+        || (!!this.displayName && this.displayName !== existing.displayName?.trim());
 
       // TODO: We need to figure out how to handle changing the ROR id once OS is in place.
       //       For now, we leave it as is
@@ -473,7 +475,7 @@ export class AffiliationSearch {
       for (const affiliation of response.items) {
         affiliation.displayName = affiliation.displayName.includes(' (')
           ? affiliation.displayName
-          : `${affiliation.displayName} (${affiliation.displayDomain || affiliation.displayAbbreviation})`;
+          : affiliationLabel(affiliation.displayName, affiliation.displayDomain || affiliation.displayAbbreviation, null);
       }
     }
 
@@ -547,7 +549,7 @@ export class AffiliationSearch {
       for (const affiliation of response.items) {
         affiliation.displayName = affiliation.displayName.includes(' (')
           ? affiliation.displayName
-          : `${affiliation.displayName} (${affiliation.displayDomain || affiliation.displayAbbreviation})`;
+          : affiliationLabel(affiliation.displayName, affiliation.displayDomain || affiliation.displayAbbreviation, null);
       }
     }
 

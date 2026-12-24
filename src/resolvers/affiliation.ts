@@ -33,6 +33,7 @@ import {
 } from "../types/general.js";
 import { isNullOrUndefined, normaliseDateTime } from "../utils/helpers.js";
 import { GuidanceGroup } from "../models/GuidanceGroup.js";
+import { ROR_ID_PATTERN } from "../utils/affiliationNames.js";
 import {
   getAffiliationsWithGuidanceForTemplate
 } from "../services/guidanceService.js";
@@ -188,12 +189,15 @@ export const resolvers: Resolvers = {
 
           // Set the URI to the rorId if the user is a super admin and they provided one
           if (superAdmin && input.rorId) {
-            const usedRor: Affiliation = await Affiliation.findByURI(reference, context, input.rorId);
-            if (usedRor) {
+            // The ROR sync only recognises canonical ROR IDs, so normalise the case and reject anything else
+            const rorId = input.rorId.trim().toLowerCase();
+            if (!ROR_ID_PATTERN.test(rorId)) {
+              affiliation.addError('rorId', 'Enter the ROR ID as a URL, like https://ror.org/03yrm5c26.');
+            } else if (await Affiliation.findByURI(reference, context, rorId)) {
               affiliation.addError('rorId', 'This ROR id is already in use by another affiliation.');
             }
 
-            affiliation.uri = input.rorId;
+            affiliation.uri = rorId;
           }
 
           // Only SuperAdmins are allowed to set these properties
@@ -286,6 +290,7 @@ export const resolvers: Resolvers = {
           }
 
           if (superAdmin || (isAdmin(context.token) && context.token.affiliationId === existing.uri)) {
+            // Affiliation.update keeps displayNameIsCustom, and sets it when the display name changes
             const affiliation = new Affiliation(input);
 
             // Since we pass around the URI for affiliations instead of the id we need to set it here

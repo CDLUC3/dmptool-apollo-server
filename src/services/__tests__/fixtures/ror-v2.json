@@ -1,0 +1,19 @@
+[
+  {
+    "id": "https://ror.org/012345678",
+    "names": [
+      { "value": "University", "types": ["ror_display", "label"] },
+      { "value": "Uni", "types": ["alias"] },
+      { "value": "U", "types": ["acronym"] },
+      { "value": "Universität", "types": ["label"] }
+    ],
+    "domains": ["WWW.Example.ORG", "example.edu"],
+    "links": [
+      { "type": "wikipedia", "value": "ignore" },
+      { "type": "website", "value": "https://www.example.net" }
+    ],
+    "types": ["education"],
+    "status": "active",
+    "relationships": []
+  }
+]

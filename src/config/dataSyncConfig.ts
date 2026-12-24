@@ -15,6 +15,12 @@ export interface RunOptions {
 
 // The sources the syncs read. Set these only to point at a mirror or a test server.
 export const RE3DATA_API_BASE = process.env.RE3DATA_API_BASE || 'https://www.re3data.org/api/v1';
+// The ROR data dump's Zenodo concept record: it always resolves to the latest release. It must be
+// on https://zenodo.org.
+export const ROR_RELEASE_URL = process.env.ROR_RELEASE_URL || 'https://zenodo.org/api/records/6347574';
 
 export const SYNC_HTTP_TIMEOUT_MS = 120_000;
 export const SYNC_VISIBILITY_TIMEOUT_MS = 180_000;
+
+// A Zenodo record ID
+export const ZENODO_RECORD_ID = /^[1-9]\d*$/;
